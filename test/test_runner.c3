@@ -1,4 +1,5 @@
 import compiler;
+import lexer;
 import main;
 import vm;
 import runtime;
@@ -186,6 +187,11 @@ fn void t_31_module_inventory() @test
 	compile_and_run_file("./test/t_31_module_inventory", "21\n4\n2\n100\n")!!;
 }
 
+fn void t_32_use_unknown_module() @test
+{
+	compile_and_expect_parse_error("./test/t_32_use_unknown_module.ratc");
+}
+
 faultdef UNKNOWN_COMPILE_ERROR;
 faultdef OUTPUT_DOESNT_MATCH_ERROR;
 faultdef EXPECTED_ANALYSIS_ERROR;
@@ -197,6 +203,7 @@ fn void? compile_and_run_file(String filename, String expectedResult, bool print
 	switch (result.outcome)
 	{
 		case main::CompilationOutcome.NO_ERROR: break;
+		case main::CompilationOutcome.MODULE_ERROR: return lexer::INVALID_MODULE_DEFINITION~;
 		case main::CompilationOutcome.PARSE_ERROR: return compiler::parser::PARSE_ERROR~;
 		case main::CompilationOutcome.ANALYSIS_ERROR: return compiler::analyzer::ANALYSIS_ERR~;
 		default: return UNKNOWN_COMPILE_ERROR~;
@@ -235,6 +242,13 @@ fn void compile_and_expect_runtime_error(String filename)
 	defer output.free();
 	assert(vm::run(&result.compiledProgram, &output) == vm::RunResult.RUNTIME_ERR);
 	assert(output.len() == 0);
+}
+
+fn void compile_and_expect_parse_error(String filename)
+{
+	defer main::cleanup();
+	main::CompilationResult result = main::compile_program(filename, true);
+	assert(result.outcome == main::CompilationOutcome.PARSE_ERROR);
 }
 
 fn void compile_and_expect_analysis_error(String filename, compiler::analyzer::ErrorKind expectedKind)

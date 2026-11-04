@@ -1,0 +1,7 @@
+module main;
+use missing_module;
+
+// The program is otherwise valid; the unknown module must prevent compilation.
+fn bool program() {
+    return false;
+}

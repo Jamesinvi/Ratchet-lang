@@ -12,7 +12,18 @@ import std::core::string;
 
 excuse INVALID_MODULE_DEFINITION;
 
-alias DiscoveryContext = HashMap{String, List{String}};
+struct DiscoveredFile
+{
+	String path;
+	String contents;
+}
+
+struct DiscoveryContext
+{
+	HashMap{String, List{DiscoveredFile}} modulesToFiles;
+	int totalFileCount;
+}
+
 
 fn ProgramSource? create_program_source(String pathString, HashMap{String, ModuleID}* moduleNamesToIds)
 {
@@ -20,11 +31,9 @@ fn ProgramSource? create_program_source(String pathString, HashMap{String, Modul
 	@pool()
 	{
 		DiscoveryContext discovered;
-		discovered.tinit();
+		discovered.modulesToFiles.tinit();
 
-		Path path    = pathString.to_tpath()!;
-		sz fileCount = path::is_file(path) ? 1 : path::ls(tmem, path, true, false, "*.ratc", true).len()!;
-		result.files = alloc::new_array(&globals::compAllocator, RatchetFile, fileCount);
+		Path path = pathString.to_tpath()!;
 		if (path::is_file(path))
 		{
 			bool aborted = open_file_read_header(path, false, &discovered)!;
@@ -32,11 +41,7 @@ fn ProgramSource? create_program_source(String pathString, HashMap{String, Modul
 		else if (path::is_dir(path))
 		{
 			// traverse recursively walks into a folder, gives me a callback for every file. thanks c3
-			io::path::traverse(
-				path,
-				(TraverseCallback)&open_file_read_header,
-				&discovered,
-			)!;
+			io::path::traverse(path, (TraverseCallback)&open_file_read_header, &discovered)!;
 		}
 
 		populate_program_source(&result, &discovered, moduleNamesToIds);
@@ -47,23 +52,29 @@ fn ProgramSource? create_program_source(String pathString, HashMap{String, Modul
 fn bool? open_file_read_header(String path, bool isDir, any data)
 {
 	if (isDir) return false;
-	File filePath                = file::open(path, "r")!;
-	String firstLine             = io::readline(tmem, &filePath)!;
-	String moduleName            = parse_module_line(firstLine)!;
-	DiscoveryContext* ctx        = anycast(data, DiscoveryContext)!;
-	List{String}*? filesInModule = ctx.get_ref(moduleName);
+	if (!path.ends_with(".ratc")) return false;
+	String contents  = (String)file::load_temp(path)!;
+	String firstLine = contents;
+	if (try i = contents.index_of("\n")) firstLine = contents[:i];
+	if (firstLine.ends_with("\r")) firstLine = firstLine[:firstLine.len - 1];
+	String moduleName     = parse_module_line(firstLine)!;
+	DiscoveryContext* ctx = anycast(data, DiscoveryContext)!;
+	ctx.totalFileCount++;
+	// Note: here we copy the path because we "path" will get de-allocated from traverse automatically.
+	DiscoveredFile source                = { .path = path.tcopy(), .contents = contents };
+	List{DiscoveredFile}*? filesInModule = ctx.modulesToFiles.get_ref(moduleName);
 	if (catch err = filesInModule)
 	{
-		ctx.set(moduleName, { });
-		ctx.get_ref(moduleName)!!.tinit();
-		ctx.get_ref(moduleName).push(path.tcopy())!!;
+		List{DiscoveredFile} files;
+		files.tinit();
+		files.push(source);
+		ctx.modulesToFiles.set(moduleName, files);
 	}
 	else
 	{
-		filesInModule.push(path.tcopy());
+		filesInModule.push(source);
 	}
 
-	filePath.close();
 	return false;
 }
 
@@ -82,14 +93,15 @@ fn String? parse_module_line(String line)
 
 fn void populate_program_source(ProgramSource* result, DiscoveryContext* discovered, HashMap{String, ModuleID}* moduleNamesToIds)
 {
-	result.modules = alloc::new_array(&globals::compAllocator, ModuleInfo, discovered.len());
+	result.modules = alloc::new_array(&globals::compAllocator, ModuleInfo, discovered.modulesToFiles.len());
+	result.files = alloc::new_array(&globals::compAllocator, RatchetFile, discovered.totalFileCount);
 
 	int moduleCounter   = 0;
 	int allFilesCounter = 0;
 
 	// Key is the module name.
 	// Value is the list of files in the module
-	foreach (kvp : discovered.iter())
+	foreach (kvp : discovered.modulesToFiles.iter())
 	{
 		// Create module
 		FileID[] fileIdArray = alloc::new_array(&globals::compAllocator, FileID, kvp.value.len());
@@ -99,12 +111,11 @@ fn void populate_program_source(ProgramSource* result, DiscoveryContext* discove
 		};
 		int fileLocalCounter = 0;
 		// Create file entries for all values in the list
-		foreach (fileName : kvp.value)
+		foreach (source : kvp.value)
 		{
-			String fileContents = (String)file::load_temp(fileName)!!;
 			RatchetFile fileInfo = {
-				.fileName = globals::internedSourceStrings.get_or_intern(fileName),
-				.fileContents = globals::internedSourceStrings.get_or_intern(fileContents),
+				.fileName = globals::internedSourceStrings.get_or_intern(source.path),
+				.fileContents = globals::internedSourceStrings.get_or_intern(source.contents),
 				.moduleId = moduleCounter,
 			};
 			// link the module to the respective files
