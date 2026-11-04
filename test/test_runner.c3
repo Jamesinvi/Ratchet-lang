@@ -114,7 +114,7 @@ fn void b_runtime_benchmark() @benchmark
 fn void t_20_index_negative() @test
 {
 	defer main::cleanup();
-	main::CompilationResult result = main::compile_file("./test/t_20_index_negative.ratc");
+	main::CompilationResult result = main::compile_program("./test/t_20_index_negative.ratc");
 	assert(result.outcome == main::CompilationOutcome.NO_ERROR);
 	DString output = dstring::new(mem);
 	defer output.free();
@@ -125,7 +125,7 @@ fn void t_20_index_negative() @test
 fn void t_21_index_past_end() @test
 {
 	defer main::cleanup();
-	main::CompilationResult result = main::compile_file("./test/t_21_index_past_end.ratc");
+	main::CompilationResult result = main::compile_program("./test/t_21_index_past_end.ratc");
 	assert(result.outcome == main::CompilationOutcome.NO_ERROR);
 	DString output = dstring::new(mem);
 	defer output.free();
@@ -161,7 +161,7 @@ fn void t_27_null_inline_array_property() @test
 fn void t_28_native_calls() @test
 {
 	defer main::cleanup();
-	main::CompilationResult result = main::compile_file("./test/t_28_native_calls.ratc", true);
+	main::CompilationResult result = main::compile_program("./test/t_28_native_calls.ratc", true);
 	assert(result.outcome == main::CompilationOutcome.NO_ERROR);
 	// Native dispatch must not retain pointers into the compilation arena.
 	globals::cleanup_compilation_only_data();
@@ -176,6 +176,16 @@ fn void t_29_native_invalid_type() @test
 	compile_and_expect_analysis_error("./test/t_29_native_invalid_type.ratc", compiler::analyzer::ErrorKind.TYPE_MISMATCH);
 }
 
+fn void t_30_multifile_simple() @test
+{
+	compile_and_run_file("./test/t_30_multifile_simple", "12\n15\n")!!;
+}
+
+fn void t_31_module_inventory() @test
+{
+	compile_and_run_file("./test/t_31_module_inventory", "21\n4\n2\n100\n")!!;
+}
+
 faultdef UNKNOWN_COMPILE_ERROR;
 faultdef OUTPUT_DOESNT_MATCH_ERROR;
 faultdef EXPECTED_ANALYSIS_ERROR;
@@ -183,7 +193,7 @@ faultdef EXPECTED_ANALYSIS_ERROR;
 fn void? compile_and_run_file(String filename, String expectedResult, bool printOutput = true, bool checkStaticOffsets = false)
 {
 	defer main::cleanup();
-	main::CompilationResult result = main::compile_file(filename, true);
+	main::CompilationResult result = main::compile_program(filename, true);
 	switch (result.outcome)
 	{
 		case main::CompilationOutcome.NO_ERROR: break;
@@ -219,7 +229,7 @@ fn void? compile_and_run_file(String filename, String expectedResult, bool print
 fn void compile_and_expect_runtime_error(String filename)
 {
 	defer main::cleanup();
-	main::CompilationResult result = main::compile_file(filename);
+	main::CompilationResult result = main::compile_program(filename);
 	assert(result.outcome == main::CompilationOutcome.NO_ERROR);
 	DString output = dstring::new(mem);
 	defer output.free();
@@ -230,7 +240,7 @@ fn void compile_and_expect_runtime_error(String filename)
 fn void compile_and_expect_analysis_error(String filename, compiler::analyzer::ErrorKind expectedKind)
 {
 	defer main::cleanup();
-	main::CompilationResult result = main::compile_file(filename, true);
+	main::CompilationResult result = main::compile_program(filename, true);
 	assert(result.outcome == main::CompilationOutcome.ANALYSIS_ERROR);
 	assert(globals::compilationCtx.analysisErrors.len() > 0);
 	assert(globals::compilationCtx.analysisErrors[0].errKind == expectedKind);

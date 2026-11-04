@@ -1,3 +1,4 @@
+module main;
 fn bool program(){
 	int i = 0;
 	while (i < 2000){

@@ -1,0 +1,20 @@
+module main;
+use inventory;
+use inventory;
+
+// Repeated imports still refer to one declaration.
+fn bool program() {
+    Item[2] items;
+    items[0] = makeItem(4, 3);
+    items[1] = makeItem(9, 1);
+
+    stats::Item summary;
+    Item first = items[0];
+    Item second = items[1];
+    summary.total = first.cost() + second.cost();
+    echo summary.total;
+    echo totalQuantity(items);
+    echo inventory::created;
+    echo stats::created;
+    return false;
+}

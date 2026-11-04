@@ -1,3 +1,4 @@
+module main;
 // Eight days of orders across six products and three depots.
 // Checkpoints cover quantities, revenue, stock conservation, and copy semantics.
 // Prices are multiples of 0.5, so expected floating-point results are exact.

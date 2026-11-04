@@ -29,18 +29,20 @@ enum StorageKind : char
 
 struct ProgramAst
 {
-	GlobalBlock globalBlock;
+	ModuleAst[] moduleAsts; // indexed by ModuleID
 	List{Decl} declarations;
 	List{Stmt} statements; // global statement list indexed by nodes
 	List{Expr} expressions; // global expression list indexed by nodes
 	List{InternedString} names; // global name list indexed by nodes.
 	List{ExprArg} args; // global function argument list
+	ProgramSource* source;
 }
 
-struct GlobalBlock
+struct ModuleAst
 {
-	List{DeclIdx} globalDeclarations;
-	List{StmtIdx} globalStatements;
+	List{DeclIdx} moduleDeclarations;
+	List{StmtIdx} moduleVarDecls;
+	List{StmtIdx} moduleImports;
 }
 
 struct ParamAst
@@ -60,9 +62,12 @@ struct FieldAst
 
 struct TypeAst
 {
+	Span span;
 	NameIdx nameIdx;
-	TokenType tokenType; // INTEGER_T, INT_REF_GC, IDENTIFIER(for struct type)...
+	NameIdx qualifier; // NO_IDX for an unqualified type name
 	short arraySize; // only used for inline arrays. -1 otherwise
+	TokenType tokenType; // INTEGER_T, INT_REF_GC, IDENTIFIER(for struct type)...
+	StorageKind referenceStorage; // reference/pointer suffix on a named type
 	StorageKind arrayStorage;
 }
 
@@ -109,6 +114,7 @@ enum ExprKind : char
 	DOUBLE,
 	BOOL,
 	NULL,
+	RUNE,
 	STRING_LITERAL,
 	CAST,    // k as float
 	VAR,     // identifier
@@ -155,6 +161,7 @@ struct ExprNew		{ TypeAst type; 	 ExprIdx init;			ExprIdx arraySize; }
 struct ExprCast 	{ ExprIdx value;	 TypeAst targetType; }
 struct ExprIndexer 	{ ExprIdx base;	 	 ExprIdx index; }
 struct ExprArg		{ ExprIdx exprIdx;	 ParamPassMode passMode; }
+struct ExprVar		{ NameIdx name;		 NameIdx qualifier;}
 // c3fmt on
 
 struct Expr
@@ -165,11 +172,12 @@ struct Expr
 	{
 		// Literals
 		int intLiteral;
+		uint runeLiteral;
 		float floatLiteral;
 		double doubleLiteral;
 		bool boolLiteral;
-		NameIdx varExpr;
 		NameIdx stringLiteral;
+		ExprVar varExpr;
 		// Operation expressions
 		ExprUnary unary;
 		ExprBinary binary;
@@ -194,6 +202,7 @@ enum StmtKind : char
 	FOR,  // for(DECL,expr,expr)
 	BREAK,
 	CONTINUE,
+	USE,
 }
 
 // c3fmt off
@@ -202,6 +211,7 @@ struct IfStmt       { ExprIdx cond; StmtIdx thenBlock;  StmtIdx elseBlock; }
 struct WhileStmt    { ExprIdx cond; StmtIdx body; }
 struct BlockStmt    { List{StmtIdx} stmts; }
 struct RetStmt      { ExprIdx value;}
+struct UseStmt      { ModuleID moduleId;}
 // c3fmt on
 
 
@@ -216,17 +226,16 @@ struct Stmt
 		WhileStmt whileStmt;
 		BlockStmt blockStmt;
 		RetStmt retStmt; // value might be NO_IDX ("return;")
+		UseStmt useStmt;
 	}
 	Span span;
 	StmtKind kind;
 }
 
 
-fn void ProgramAst.init(ProgramAst* this, Allocator allocator)
+fn void ProgramAst.init(ProgramAst* this, sz moduleCount, Allocator allocator)
 {
-	this.globalBlock = { };
-	this.globalBlock.globalDeclarations.init(allocator, 64);
-	this.globalBlock.globalStatements.init(allocator, 64);
+	this.moduleAsts = { };
 	this.declarations.init(allocator, 64);
 	this.statements.init(allocator, 256);
 	this.expressions.init(allocator, 256);
@@ -266,8 +275,7 @@ fn void ProgramAst.free(ProgramAst* this, Allocator allocator)
 	this.statements.free();
 	this.expressions.free();
 	this.args.free();
-	this.globalBlock.globalStatements.free();
-	this.globalBlock.globalDeclarations.free();
+	free(this.moduleAsts);
 }
 
 fn void ProgramAst.print_indent(ProgramAst* this, int indent)
@@ -278,15 +286,31 @@ fn void ProgramAst.print_indent(ProgramAst* this, int indent)
 fn void ProgramAst.print(ProgramAst* this)
 {
 	log::logn("------------Printing Generated AST------------");
-	foreach (stmtIdx : this.globalBlock.globalStatements)
+	foreach (&moduleAst : this.moduleAsts)
 	{
-		this.print_statement(&this.statements[stmtIdx], 0);
-	}
-	foreach (declIdx : this.globalBlock.globalDeclarations)
-	{
-		this.print_declaration(&this.declarations[declIdx], 0);
+		foreach (declIdx : moduleAst.moduleDeclarations)
+		{
+			this.print_declaration(&this.declarations[declIdx], 0);
+		}
+		foreach (stmtIdx : moduleAst.moduleImports)
+		{
+			this.print_statement(&this.statements[stmtIdx], 0);
+		}
+		foreach (stmtIdx : moduleAst.moduleVarDecls)
+		{
+			this.print_statement(&this.statements[stmtIdx], 0);
+		}
 	}
 	log::logn("-----------------------------------");
+}
+
+fn String ProgramAst.base_type_name(ProgramAst* this, TypeAst* type)
+{
+	String name = this.names[type.nameIdx].text();
+	if (type.qualifier != NO_IDX) name = this.names[type.qualifier].text().tconcat("::").tconcat(name);
+	if (type.referenceStorage == StorageKind.REF_GC) name = name.tconcat("&");
+	if (type.referenceStorage == StorageKind.REF_NOGC) name = name.tconcat("*");
+	return name;
 }
 
 fn void ProgramAst.print_declaration(ProgramAst* this, Decl* decl, int indent)
@@ -295,18 +319,19 @@ fn void ProgramAst.print_declaration(ProgramAst* this, Decl* decl, int indent)
 	{
 		case DeclKind.FUNCTION:
 			InternedString funcName = this.names[decl.nameIdx];
-			InternedString retType = this.names[decl.fnDecl.returnType.nameIdx];
+			String retType = this.base_type_name(&decl.fnDecl.returnType);
+			InternedString moduleName = this.source.modules[decl.span.moduleId].name;
 			this.print_indent(indent);
-			log::log("fn %s(", funcName.text());
+			log::log("fn %s::%s(", moduleName.text(), funcName.text());
 			foreach (counter, &param : decl.fnDecl.params)
 			{
 				if (counter > 0) log::log(", ");
 				InternedString paramName = this.names[param.nameIdx];
-				InternedString paramType = this.names[param.type.nameIdx];
+				String paramType         = this.base_type_name(&param.type);
 				this.print_pass_mode(param.passMode);
-				log::log("<%s> %s", paramType.text(), paramName.text());
+				log::log("<%s> %s", paramType, paramName.text());
 			}
-			log::logn(") returns <%s>", retType.text());
+			log::logn(") returns <%s>", retType);
 
 			Stmt* stmt = &this.statements[decl.fnDecl.body];
 			this.print_statement(stmt, indent + 2);
@@ -317,25 +342,25 @@ fn void ProgramAst.print_declaration(ProgramAst* this, Decl* decl, int indent)
 			foreach (&field : decl.structDecl.fields)
 			{
 				InternedString fieldName = this.names[field.nameIdx];
-				InternedString fieldType = this.names[field.type.nameIdx];
+				String fieldType         = this.base_type_name(&field.type);
 				this.print_indent(indent + 2);
-				log::logn("<%s> %s", fieldType.text(), fieldName.text());
+				log::logn("<%s> %s", fieldType, fieldName.text());
 			}
 			foreach (&method : decl.structDecl.methods)
 			{
 				InternedString methodName = this.names[method.nameIdx];
-				InternedString retType    = this.names[method.returnType.nameIdx];
+				String retType            = this.base_type_name(&method.returnType);
 				Decl structAtIdx          = this.declarations[method.structIdx];
 				this.print_indent(indent + 2);
-				log::log("method <%s> %s (", retType.text(), methodName.text());
+				log::log("method <%s> %s (", retType, methodName.text());
 				foreach (idx, &param : method.params)
 				{
 					if (idx > 0) log::log(", ");
 					InternedString paramName = this.names[param.nameIdx];
-					InternedString paramType = this.names[param.type.nameIdx];
-					log::log("<%s> %s", paramType.text(), paramName.text());
+					String paramType         = this.base_type_name(&param.type);
+					log::log("<%s> %s", paramType, paramName.text());
 				}
-				log::logn(") returns <%s>", retType.text());
+				log::logn(") returns <%s>", retType);
 				Stmt* stmt = &this.statements[method.body];
 				this.print_statement(stmt, indent + 2);
 			}
@@ -357,6 +382,10 @@ fn void ProgramAst.print_statement(ProgramAst* this, Stmt* stmt, int indent)
 {
 	switch (stmt.kind)
 	{
+		case StmtKind.USE:
+			this.print_indent(indent);
+			ModuleID moduleId = stmt.useStmt.moduleId;
+			log::logn("use module: %s (%s);", moduleId, this.source.modules[moduleId].name.text());
 		case StmtKind.ECHO:
 			this.print_indent(indent);
 			log::log("echo ");
@@ -383,9 +412,9 @@ fn void ProgramAst.print_statement(ProgramAst* this, Stmt* stmt, int indent)
 			log::logn(";");
 		case StmtKind.DECL:
 			this.print_indent(indent);
-			InternedString typeName = this.names[stmt.varDecl.type.nameIdx];
+			String typeName = this.base_type_name(&stmt.varDecl.type);
 			InternedString name = this.names[stmt.varDecl.nameIdx];
-			log::log("<%s> %s", typeName.text(), name.text());
+			log::log("<%s> %s", typeName, name.text());
 			if (stmt.varDecl.type.arrayStorage == StorageKind.INLINE) log::log("[]");
 			if (stmt.varDecl.init != NO_IDX)
 			{
@@ -443,7 +472,9 @@ fn void ProgramAst.print_expression(ProgramAst* this, Expr* expr)
 		case ExprKind.NULL: log::log("<null>");
 		case ExprKind.STRING_LITERAL: log::log("\"%s\"", this.names[expr.stringLiteral].text());
 		case ExprKind.THIS: log::log("@this");
-		case ExprKind.VAR: log::log("%s", this.names[expr.varExpr].text());
+		case ExprKind.VAR:
+			if (expr.varExpr.qualifier != NO_IDX) log::log("%s::", this.names[expr.varExpr.qualifier].text());
+			log::log("%s", this.names[expr.varExpr.name].text());
 		case ExprKind.CAST:
 			log::log("(");
 			this.print_expression(&this.expressions[expr.cast.value]);
@@ -476,8 +507,8 @@ fn void ProgramAst.print_expression(ProgramAst* this, Expr* expr)
 			InternedString member = this.names[expr.member.memberIdx];
 			log::log(".%s", member.text());
 		case ExprKind.NEW:
-			InternedString typeName = this.names[expr.new.type.nameIdx];
-			log::log("new <%s>", typeName.text());
+			String typeName = this.base_type_name(&expr.new.type);
+			log::log("new <%s>", typeName);
 			if (expr.new.type.arrayStorage != StorageKind.NONE) log::log("[]");
 			log::log(" {");
 			if (expr.new.init != NO_IDX) this.print_expression(&this.expressions[expr.new.init]);

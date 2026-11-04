@@ -1,3 +1,4 @@
+module main;
 // Compilation benchmark: a mixed simulation with arrays, structs, borrows, and calls.
 // Small runtime dimensions keep this practical to execute as a correctness check.
 struct Simulation {

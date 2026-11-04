@@ -5,13 +5,14 @@ import std::collections;
 import libc;
 import log;
 import debug;
+import std::core::string::conv;
 
 faultdef INVALID_TOKEN;
 
-fn List{Token} run_lexer(String inputString, Allocator outputAllocator)
+fn List{Token} run_lexer(CompilationContext* ctx, Allocator outputAllocator)
 {
 	Lexer lexer = { };
-	lexer.init(inputString, outputAllocator);
+	lexer.init(ctx, outputAllocator);
 	lexer.parse_tokens();
 	debug::@print_tokens(&lexer);
 	return lexer.output;
@@ -19,23 +20,23 @@ fn List{Token} run_lexer(String inputString, Allocator outputAllocator)
 
 struct Lexer
 {
-	String input;
+	ProgramSource* source;
+	InternedString* currentFile;
 	List{Token} output;
+	FileID currentFileId;
 	int line;
-	int current;
+	int charHead;
 	int column;
 	int start;
 }
 
 
-fn void Lexer.init(Lexer* this, String inputString, Allocator outputAllocator)
+fn void Lexer.init(Lexer* this, CompilationContext* ctx, Allocator outputAllocator)
 {
-	this.input = inputString;
+	this.source = &ctx.source;
 	this.output.init(outputAllocator, 1024);
-	this.line = 1;
-	this.current = 0;
-	this.column = 0;
-	this.start = 0;
+	this.currentFileId = 0;
+	this.currentFile = &this.source.files[this.currentFileId].fileContents;
 }
 
 fn void Lexer.print_tokens(Lexer* this)
@@ -48,16 +49,26 @@ fn void Lexer.print_tokens(Lexer* this)
 
 fn void Lexer.parse_tokens(Lexer* this)
 {
-	while (!this.is_at_end())
+	foreach (fileIdx, &file : this.source.files)
 	{
-		this.parse_token();
+		this.line = 1;
+		this.charHead = 0;
+		this.column = 0;
+		this.start = 0;
+		this.currentFileId = (int)fileIdx;
+		this.currentFile = &file.fileContents;
+		while (!this.is_at_end())
+		{
+			this.parse_token();
+		}
+		this.add_token(TokenType.EOF);
 	}
-	this.add_token(TokenType.EOF);
+	this.add_token(TokenType.EOP);
 }
 
 fn void Lexer.parse_token(Lexer* this)
 {
-	this.start = this.current;
+	this.start = this.charHead;
 	char character = this.advance();
 	this.column += 1;
 
@@ -83,7 +94,15 @@ fn void Lexer.parse_token(Lexer* this)
 		case '>': this.add_token(this.match_c('=') ? TokenType.GREATER_EQUAL : TokenType.GREATER);
 		case '!': this.add_token(this.match_c('=') ? TokenType.BANG_EQUAL : TokenType.BANG);
 		case '=': this.add_token(this.match_c('=') ? TokenType.EQUAL_EQUAL : TokenType.EQUAL);
+		case '\'': this.rune();
 		case '"': this.string();
+		case ':':
+			if (this.match_c(':'))
+			{
+				this.add_token(TokenType.QUALIFIER);
+				return;
+			}
+			this.error_lin(this.line, this.column, "qualifiers have this shape: module::functionName");
 		case '/':
 			if (this.match_c('/'))
 			{
@@ -96,7 +115,6 @@ fn void Lexer.parse_token(Lexer* this)
 			{
 				this.add_token(TokenType.SLASH);
 			}
-			return;
 
 		case '\n':
 			this.line += 1;
@@ -114,19 +132,19 @@ fn void Lexer.parse_token(Lexer* this)
 			}
 			else
 			{
-				error_lin(this.line, this.column, "unsupported character '%c'", character);
+				this.error_lin(this.line, this.column, "unsupported character '%c'", character);
 			}
 	}
 }
 
 fn char Lexer.advance(Lexer* this)
 {
-	return this.input[this.current++];
+	return this.currentFile.text()[this.charHead++];
 }
 
 fn bool Lexer.is_at_end(Lexer* this)
 {
-	return this.current >= this.input.len;
+	return this.charHead >= this.currentFile.text().len;
 }
 
 fn bool Lexer.match_c(Lexer* this, char c)
@@ -144,13 +162,13 @@ fn bool Lexer.match_s(Lexer* this, String str)
 {
 	if (this.is_at_end()) return false;
 
-	int indexBeforeMatch = this.current;
-	this.current--;
+	int indexBeforeMatch = this.charHead;
+	this.charHead--;
 	foreach (letter : str)
 	{
 		if (this.peek() != letter)
 		{
-			this.current = indexBeforeMatch;
+			this.charHead = indexBeforeMatch;
 			return false;
 		}
 		this.advance();
@@ -160,7 +178,7 @@ fn bool Lexer.match_s(Lexer* this, String str)
 	char nextChar = this.peek();
 	if (nextChar != '\0' && common::is_alpha_ascii(nextChar))
 	{
-		this.current = indexBeforeMatch;
+		this.charHead = indexBeforeMatch;
 		return false;
 	}
 
@@ -170,7 +188,7 @@ fn bool Lexer.match_s(Lexer* this, String str)
 fn char Lexer.peek(Lexer* this)
 {
 	if (this.is_at_end()) return '\0';
-	return this.input[this.current];
+	return this.currentFile.text()[this.charHead];
 }
 
 fn char Lexer.previous(Lexer* this)
@@ -181,23 +199,82 @@ fn char Lexer.previous(Lexer* this)
 fn char Lexer.peek_at(Lexer* this, int distance)
 {
 	if (this.is_at_end()) return '\0';
-	return this.input[this.current + distance];
+	return this.currentFile.text()[this.charHead + distance];
 }
 
 
 fn void Lexer.add_token(Lexer* this, TokenType tokenType)
 {
-	assert(this.start <= this.current);
-	assert(this.current <= this.input.len);
-	String view                   = this.input[this.start..this.current - 1];
-	InternedString internedLexeme = globals::internedSourceStrings.get_or_intern(view);
-	Token token                   = { tokenType, this.line, internedLexeme };
+	assert(this.start <= this.charHead);
+	assert(this.charHead <= this.currentFile.text().len);
+	InternedString fileName       = this.source.files[this.currentFileId].fileName;
+	String lexeme                 = this.currentFile.text()[this.start..this.charHead - 1];
+	InternedString internedLexeme = globals::internedSourceStrings.get_or_intern(lexeme);
+	Token token                   = { .tokenType = tokenType, .fileName = fileName, .line = this.line, .string = internedLexeme };
 	this.output.push(token);
+}
+
+fn void Lexer.rune(Lexer* this)
+{
+	this.start = this.charHead;
+
+	if (this.is_at_end() || this.peek() == '\n' || this.peek() == '\r')
+	{
+		this.error_lin(this.line, this.column, "Unterminated rune.");
+		return;
+	}
+
+	if (this.peek() == '\'')
+	{
+		this.error_lin(this.line, this.column, "Runes cannot be empty");
+		this.advance();
+		return;
+	}
+
+	// bytes contains the number of bytes to read. Initialize it
+	// to the remaining bytes in the file, capped at 4 for one UTF-8 scalar.
+	sz bytes = this.currentFile.text().len - this.charHead;
+	if (bytes > 4) bytes = 4;
+	// Read a rune, the size in bytes will be stored in "bytes".
+	Char32? rune = conv::utf8_to_char32(&this.currentFile.text()[this.charHead], &bytes);
+	if (catch err = rune)
+	{
+		this.error_lin(this.line, this.column, "invalid rune");
+		while (!this.is_at_end() && this.peek() != '\'' && this.peek() != '\n' && this.peek() != '\r')
+		{
+			this.advance();
+		}
+		if (!this.is_at_end() && this.peek() == '\'') this.advance();
+		return;
+	}
+	// Advance by how many bytes we read.
+	this.charHead += (int)bytes;
+
+	if (this.is_at_end() || this.peek() == '\n' || this.peek() == '\r')
+	{
+		this.error_lin(this.line, this.column, "Unterminated rune.");
+		return;
+	}
+
+	if (this.peek() != '\'')
+	{
+		this.error_lin(this.line, this.column, "Rune must contain exactly one Unicode value");
+		while (!this.is_at_end() && this.peek() != '\'' && this.peek() != '\n' && this.peek() != '\r')
+		{
+			this.advance();
+		}
+		if (!this.is_at_end() && this.peek() == '\'') this.advance();
+		return;
+	}
+
+	this.add_token(TokenType.RUNE);
+
+	if (!this.is_at_end() && this.peek() == '\'') this.advance();
 }
 
 fn void Lexer.string(Lexer* this)
 {
-	this.start = this.current;
+	this.start = this.charHead;
 	while (this.peek() != '"' && !this.is_at_end())
 	{
 		if (this.peek() == '\n')
@@ -209,7 +286,7 @@ fn void Lexer.string(Lexer* this)
 
 	if (this.is_at_end())
 	{
-		error_lin(this.line, this.column, "Unterminated string.");
+		this.error_lin(this.line, this.column, "Unterminated string.");
 		return;
 	}
 
@@ -238,13 +315,13 @@ fn void Lexer.number(Lexer* this)
 	// If a letter immediately follows a number literal: 123abc → error
 	if (common::is_alpha_ascii(this.peek()) && this.peek() != 'f')
 	{
-		error_lin(this.line, this.column, "Number literal cannot be immediately followed by letters");
+		this.error_lin(this.line, this.column, "Number literal cannot be immediately followed by letters");
 		return;
 	}
 
 	if (this.is_at_end())
 	{
-		error_lin(this.line, this.column, "Unterminated number");
+		this.error_lin(this.line, this.column, "Unterminated number");
 		return;
 	}
 
@@ -288,9 +365,9 @@ fn void discard_token()
 }
 
 
-fn void error_lin(int l, int c, String msg, args...)
+fn void Lexer.error_lin(Lexer* this, int l, int c, String msg, args...)
 {
-	log::errlog("Error on line: %d:%d ", l, c);
+	log::errlog("Error at %s, line: %s:%s ", this.source.files[this.currentFileId].fileName.text(), l, c);
 	log::errlogn(msg, ...args);
 }
 

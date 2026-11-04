@@ -4,6 +4,7 @@ import std::collections::map;
 import compiler;
 import common;
 import debug;
+import log;
 
 
 alias SymbolIdx = int;
@@ -20,6 +21,7 @@ enum SymbolKind : char
 	PARAM,
 	RECEIVER,
 	GLOBAL_VAR,
+	TYPE,
 }
 
 struct Symbol
@@ -40,10 +42,12 @@ struct Symbol
 struct SymbolTable
 {
 	List{Symbol} symbols; // index by SymbolIdx
-	List{SymbolIdx} exprSymbols; // index by ExprIdx
-	List{TypeInfo} exprTypes; // index by ExprIdx
-	List{SymbolIdx} stmtSymbols; // index by StmtIdx
-	List{SymbolIdx} declSymbols; // index by DeclIdx
+	SymbolIdx[] exprSymbols; // index by ExprIdx, stores index in symbols
+	SymbolIdx[] stmtSymbols; // index by StmtIdx, stores index in symbols
+	SymbolIdx[] declSymbols; // index by DeclIdx, stores index in symbols
+	TypeInfo[] exprTypes; // index by ExprIdx
+	HashMap{ModuleSymbolKey, SymbolIdx} moduleSymbols; // Functions, types and module globals
+	List{DeclIdx} structDeclarations; // indexed by structTypeIndex
 	HashMap{ExprIdx, MemberIdx} memberFieldIndices;
 	HashMap{ExprIdx, CallTarget} callTargets;
 	List{FunctionAnalysisInfo} functions; // index by FuncIdx
@@ -77,7 +81,6 @@ fn FunctionAnalysisInfo* SymbolTable.find_native_method(SymbolTable* this, Nativ
 
 struct FunctionAnalysisInfo
 {
-	SymbolIdx symbolIdx;
 	TypeInfo returnType;
 	union
 	{
@@ -85,8 +88,10 @@ struct FunctionAnalysisInfo
 		NativeFnIdx nativeFnIdx;
 		MethodId methodId;
 	}
+	SymbolIdx symbolIdx;
 	SymbolIdx receiverSymbolIdx;
 	SymbolIdx[] params;
+	ModuleID moduleId;
 	CallTargetKind kind;
 }
 
@@ -111,6 +116,8 @@ enum ErrorKind : char (String asStr)
 	INVALID_LVALUE             { "Invalid lvalue" },
 	INVALID_ARITY              { "Invalid argument count" },
 	UNDECLARED_NAME            { "Undeclared name" },
+	AMBIGUOUS_NAME             { "Ambiguous name. Qualify it with the module name." },
+	UNKNOWN_MODULE             { "Unknown module" },
 	NO_RETURN                  { "No return" },
 	INVALID_GLOBAL_INITIALIZER { "Global initializer must be a constant value" },
 	CONTINUE_WITHOUT_LOOP      { "\"continue\" statement is only allowed inside a loop" },
@@ -121,6 +128,7 @@ enum ErrorKind : char (String asStr)
 	INVALID_CALL               { "Unknown function or method" },
 	PASS_MODE_MISMATCH         { "In/Inout modifiers must match between function definition and function call" },
 	FUNC_NAME_CLASHES_NATIVE   { "Function name clashes with built-in function" },
+	SYMBOL_ALREADY_DECLARED    { "Symbol was already declared" },
 }
 
 struct TypeResult
@@ -130,6 +138,27 @@ struct TypeResult
 	Span errSpan;
 	ErrorKind errKind;
 	bool hadError;
+}
+
+fn void TypeResult.print_as_err(TypeResult* this)
+{
+	@pool()
+	{
+		String filename = this.errSpan.fileName.text().file_tbasename()!!;
+		String errKind  = this.errKind.asStr;
+		int line        = this.errSpan.line;
+
+		switch (this.errKind)
+		{
+			case ErrorKind.NOT_INDEXABLE: log::errlogn("Type error at '%s' line %s: %s %s; expected an array", filename, line, errKind, this.value.type);
+			case ErrorKind.UNDECLARED_NAME:
+			case ErrorKind.AMBIGUOUS_NAME:
+			case ErrorKind.SYMBOL_ALREADY_DECLARED:
+			case ErrorKind.UNKNOWN_MODULE:
+			case ErrorKind.INVALID_METHOD_RECEIVER: log::errlogn("Error at '%s' line %s: %s", filename, line, errKind);
+			default: log::errlogn("Error. %s in '%s' at line %s: expected %s, got %s", errKind, filename, line, this.expected.type, this.value.type);
+		}
+	};
 }
 
 fn TypeResult type_ok(TypeInfo expected)
@@ -153,6 +182,18 @@ fn TypeResult SemanticAnalyzer.type_error(SemanticAnalyzer* this, ErrorKind kind
 	return result;
 }
 
+
+fn TypeResult SemanticAnalyzer.generic_error(SemanticAnalyzer* this, ErrorKind kind, Span span)
+{
+	TypeResult result = { };
+	result.hadError = true;
+	result.errKind = kind;
+	result.errSpan = span;
+	this.errors.push(result);
+	return result;
+}
+
+
 struct Scope
 {
 	TypeResult returnType;
@@ -172,5 +213,16 @@ fn void Scope.init(Scope* this, TypeResult returnType, bool insideMethod)
 fn void Scope.deinit(Scope* this)
 {
 	this.visibleSymbols.free();
+}
+
+fn bool Scope.contains(Scope* this, InternedString toCheck, SymbolTable* symbolTable)
+{
+	for (sz i = 0; i < this.visibleSymbols.size; i++)
+	{
+		SymbolIdx symbolIdx = this.visibleSymbols.items[i];
+		Symbol* symbol      = &symbolTable.symbols[symbolIdx];
+		if (symbol.name.id == toCheck.id && symbol.name.owner == toCheck.owner) return true;
+	}
+	return false;
 }
 

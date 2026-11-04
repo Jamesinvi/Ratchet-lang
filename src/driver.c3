@@ -22,6 +22,7 @@ const KEEP_DEBUG_DATA_IN_MEMORY = false;
 enum CompilationOutcome : int
 {
 	NO_ERROR,
+	MODULE_ERROR,
 	PARSE_ERROR,
 	ANALYSIS_ERROR,
 	MIR_ERROR,
@@ -40,33 +41,37 @@ struct CompilationContext
 	SymbolTable symbolTable;
 	MirProgram mirProgram;
 	BCProgram bcProgram;
+	ProgramSource source;
 
-	bool hadParseError;
+
+	HashMap{String, ModuleID} moduleNamesToIds;
 	List{TypeResult} analysisErrors;
+	bool hadParseError;
 	bool hadMirError;
 	bool hadBytecodeError;
 }
 
-fn CompilationResult compile_file(String path, bool silent = false)
+fn CompilationResult compile_program(String path, bool silent = false)
 {
 	CompilationResult result;
-	String? file = (String)file::load(mem, path);
-	if (catch err = file)
+	globals::initialize_globals();
+	ctx.moduleNamesToIds = { };
+	ctx.moduleNamesToIds.init(&globals::compAllocator);
+	ProgramSource? source = lexer::create_program_source(path, &ctx.moduleNamesToIds);
+	if (catch err = source)
 	{
 		// Print the error
-		log::errlogn("Failed to load %s: %s", path, err);
+		log::errlogn("Error resolving modules %s: %s", path, err);
 		// We return, so that below 'file' will be unwrapped.
-		result.outcome = CompilationOutcome.PARSE_ERROR;
+		result.outcome = CompilationOutcome.MODULE_ERROR;
 		return result;
 	}
-
-	globals::initialize_globals();
-
-	globals::tokens = lexer::run_lexer(file, &globals::compAllocator);
-	free(file);
+	ctx.source = source;
+	debug::@print_modules(&ctx.source);
+	globals::tokens = lexer::run_lexer(&ctx, &globals::compAllocator);
 
 	// ------------ Parse, AST ------------
-	ProgramAst? parseResult = parser::run_parser(globals::tokens, &globals::compAllocator);
+	ProgramAst? parseResult = parser::run_parser(globals::tokens, &ctx, &globals::compAllocator);
 	if (catch err = parseResult)
 	{
 		log::errlogn("Parse error");
@@ -80,22 +85,11 @@ fn CompilationResult compile_file(String path, bool silent = false)
 		ctx.ast.print();
 	}
 	// ------------ Analyze, Type-Check --
-	List{TypeResult} analyzerErrors = compiler::analyzer::analyze(&ctx.ast, &ctx.symbolTable, &globals::compAllocator);
+	List{TypeResult} analyzerErrors = compiler::analyzer::analyze(&ctx, &globals::compAllocator);
 	ctx.analysisErrors = analyzerErrors;
-	foreach (err : analyzerErrors)
+	foreach (&err : analyzerErrors)
 	{
-		if (err.errKind == ErrorKind.NOT_INDEXABLE)
-		{
-			log::errlogn("Type error at line %s: %s %s; expected an array", err.errSpan.line, err.errKind.asStr, err.value.type);
-		}
-		else if (err.errKind == ErrorKind.INVALID_METHOD_RECEIVER)
-		{
-			log::errlogn("Type error at line %s: %s", err.errSpan.line, err.errKind.asStr);
-		}
-		else
-		{
-			log::errlogn("Type error: %s at line %s, expected %s, got %s", err.errKind.asStr, err.errSpan.line, err.expected.type, err.value.type);
-		}
+		err.print_as_err();
 	}
 
 	if (PRINT_COMP_PIPELINE)

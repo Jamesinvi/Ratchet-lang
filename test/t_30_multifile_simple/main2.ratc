@@ -1,0 +1,6 @@
+module main;
+
+// This file uses qualified names without importing secondary.
+fn int qualifiedCall() {
+    return secondary::add(secondary::start, 5);
+}

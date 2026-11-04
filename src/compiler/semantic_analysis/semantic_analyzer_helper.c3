@@ -18,16 +18,19 @@ fn bool SemanticAnalyzer.is_in_method(SemanticAnalyzer* this)
  Helper to convert a TypeAst to a TypeResult we can use for analysis. Conversion can fail if the user program
  has incorrect type usage. This function will spit out errors to the user using stderr
 *>
-fn TypeResult SemanticAnalyzer.create_type_from_ast(SemanticAnalyzer* this, TypeAst* input, Span span)
+fn TypeResult SemanticAnalyzer.create_type_from_ast(SemanticAnalyzer* this, TypeAst* input)
 {
+	Span span       = input.span;
 	TypeInfo result = { .type = ValueType.NULL, .refToType = ValueType.NULL, .structTypeIndex = common::NOT_STRUCT, .arraySize = common::NO_LENGTH };
 	switch (input.tokenType)
 	{
 		case TokenType.INTEGER_T: result.type = ValueType.INT;
+		case TokenType.RUNE_T: result.type = ValueType.RUNE;
 		case TokenType.FLOAT_T: result.type = ValueType.FLOAT;
 		case TokenType.DOUBLE_T: result.type = ValueType.DOUBLE;
 		case TokenType.BOOL_T: result.type = ValueType.BOOL;
 		case TokenType.NULL: result.type = ValueType.NULL;
+		case TokenType.RUNE_REF_GC: { result.type = ValueType.REF; result.refToType = ValueType.RUNE; }
 		case TokenType.INT_REF_GC: { result.type = ValueType.REF; result.refToType = ValueType.INT; }
 		case TokenType.FLOAT_REF_GC: { result.type = ValueType.REF; result.refToType = ValueType.FLOAT; }
 		case TokenType.DOUBLE_REF_GC: { result.type = ValueType.REF; result.refToType = ValueType.DOUBLE; }
@@ -37,47 +40,17 @@ fn TypeResult SemanticAnalyzer.create_type_from_ast(SemanticAnalyzer* this, Type
 		case TokenType.DOUBLE_REF_NOGC: { result.type = ValueType.PTR; result.refToType = ValueType.DOUBLE; }
 		case TokenType.BOOL_REF_NOGC: { result.type = ValueType.PTR; result.refToType = ValueType.BOOL; }
 		case TokenType.IDENTIFIER:
-
+			SymbolIdx symbolIdx = NO_SYMBOL;
+			TypeResult resolved = this.resolve_module_symbol(this.ast.names[input.nameIdx], input.qualifier, span, &symbolIdx);
+			if (resolved.hadError) return resolved;
+			Symbol* symbol = &this.symbolTable.symbols[symbolIdx];
+			if (symbol.kind != SymbolKind.TYPE) return this.generic_error(ErrorKind.INVALID_TYPE, span);
+			result = symbol.type;
+			// Ref or Ptr type to structs
+			if (input.referenceStorage != StorageKind.NONE)
 			{
-				assert(globals::structTypes.len() < int::max);
-				String typeName = this.ast.names[input.nameIdx].text();
-				if (typeName.len == 0)
-				{
-					return this.type_error(ErrorKind.INVALID_TYPE, nullType, nullType, span);
-				}
-
-				char lastChar = typeName[typeName.len - 1];
-
-				// Ref or Ptr type to structs
-				if (lastChar == '&' || lastChar == '*')
-				{
-					if (typeName.len < 2) return this.type_error(ErrorKind.INVALID_TYPE, nullType, nullType, span);
-					String baseName = typeName.[0..typeName.len - 2];
-					DeclIdx? found  = globals::declaredStructs.get(baseName);
-					if (catch err = found) return this.type_error(ErrorKind.INVALID_TYPE, nullType, nullType, span);
-					result.type = (lastChar == '&') ? ValueType.REF : ValueType.PTR;
-					result.refToType = ValueType.STRUCT;
-					result.structTypeIndex = get_struct_idx_bind_if_needed(baseName, this.outputAllocator);
-				}
-				else
-				{
-					// Try structs
-					DeclIdx? found = globals::declaredStructs.get(typeName);
-					if (catch err = found) return this.type_error(ErrorKind.INVALID_TYPE, nullType, nullType, span);
-					result.type = ValueType.STRUCT;
-					result.structTypeIndex = get_struct_idx_bind_if_needed(typeName, this.outputAllocator);
-				}
-			}
-		case TokenType.THIS:
-
-			{
-				assert(globals::structTypes.len() < int::max);
-				String typeName = this.ast.names[input.nameIdx].text();
-				DeclIdx? found  = globals::declaredStructs.get(typeName);
-				if (catch err = found) return this.type_error(ErrorKind.INVALID_TYPE, nullType, nullType, span);
-				result.type = ValueType.STRUCT;
-				result.structTypeIndex = get_struct_idx_bind_if_needed(typeName, this.outputAllocator);
-				result.refToType = ValueType.NULL;
+				result.type = input.referenceStorage == StorageKind.REF_GC ? ValueType.REF : ValueType.PTR;
+				result.refToType = ValueType.STRUCT;
 			}
 		default: return this.type_error(ErrorKind.INVALID_TYPE, nullType, nullType, span);
 	}
@@ -105,81 +78,116 @@ fn ValueType value_type_from_array_storage(StorageKind storageKind)
 	}
 }
 
-fn TypeResult SemanticAnalyzer.fill_globals(SemanticAnalyzer* this)
+fn TypeResult SemanticAnalyzer.register_module_symbols(SemanticAnalyzer* this)
 {
-	for (int i = 0; i < (int)this.ast.globalBlock.globalStatements.len(); i++)
+	assert(this.ast.declarations.len() < int::max);
+	foreach (&moduleAst : this.ast.moduleAsts)
 	{
-		StmtIdx stmtIdx = (StmtIdx)this.ast.globalBlock.globalStatements[i];
-		Stmt* stmt      = &this.ast.statements[stmtIdx];
-		if (stmt.kind == StmtKind.DECL)
+		// Functions and structs definition
+		foreach (declIdx : moduleAst.moduleDeclarations)
 		{
-			TypeResult lhsType = this.create_type_from_ast(&stmt.varDecl.type, stmt.span);
-			if (lhsType.hadError)
+			Decl* decl          = &this.ast.declarations[declIdx];
+			ModuleSymbolKey key = { .moduleId = decl.span.moduleId, .name = this.ast.names[decl.nameIdx] };
+			if (this.symbolTable.moduleSymbols.has_key(key)) return this.generic_error(ErrorKind.SYMBOL_ALREADY_DECLARED, decl.span);
+			SymbolIdx symbolIdx;
+			if (decl.kind == DeclKind.STRUCT)
 			{
-				return lhsType;
+				// Each declaration owns a layout index, including same-named structs in different modules.
+				assert(globals::structTypes.len() < int::max);
+				TypeInfo type = make_type(ValueType.STRUCT);
+				type.structTypeIndex = (int)globals::structTypes.len();
+				CompStructTypeInfo structTypeInfo = {
+					.typeIndex = type.structTypeIndex,
+					.name = globals::typeInfoStrings.get_or_intern(key.name.text()),
+				};
+				globals::structTypes.push(structTypeInfo);
+				this.symbolTable.structDeclarations.push(declIdx);
+				symbolIdx = this.symbols_len();
+				this.symbolTable.symbols.push({ .kind = SymbolKind.TYPE, .name = key.name, .declIdx = declIdx, .type = type });
 			}
-			// If type was valid, add this global declaration (+ assignment) to visible symbols to scope 0
-			SymbolIdx symbolIdx = this.symbols_len();
-			Symbol symbol       = { .kind = SymbolKind.GLOBAL_VAR, .name = this.ast.names[stmt.varDecl.nameIdx], .stmtIdx = stmtIdx, .type = lhsType.value };
-			this.symbolTable.symbols.push(symbol);
-			this.symbolTable.stmtSymbols[stmtIdx] = symbolIdx;
-			this.current_scope().visibleSymbols.push(symbolIdx);
-			debug::@log_analysis("statement %s: %s is of type %s", stmt.kind, this.ast.names[stmt.varDecl.nameIdx].text(), lhsType.value.type);
-			if (stmt.varDecl.init != parser::NO_IDX)
+			else if (decl.kind == DeclKind.FUNCTION)
 			{
-				Expr* initExpr = &this.ast.expressions[stmt.varDecl.init];
-				switch (initExpr.kind)
-				{
-					case ExprKind.INT: break;
-					case ExprKind.FLOAT: break;
-					case ExprKind.DOUBLE: break;
-					case ExprKind.BOOL: break;
-					case ExprKind.NULL: break;
-					case ExprKind.STRING_LITERAL: break;
-					default:
-						return this.type_error(ErrorKind.INVALID_GLOBAL_INITIALIZER, nullType, lhsType.value, initExpr.span);
-				}
-				TypeResult rhsType = this.analyze_expr(stmt.varDecl.init);
-				if (rhsType.hadError)
-				{
-					return rhsType;
-				}
-				if (!common::type_info_matches(lhsType.value, rhsType.value))
-				{
-					return this.type_error(ErrorKind.TYPE_MISMATCH, rhsType.value, lhsType.value, initExpr.span);
-				}
+				// Add a temporary funcInfo that will be properly filled later on
+				FunctionAnalysisInfo funcInfo = {
+					.kind = CallTargetKind.FREE_FUN,
+					.fnDeclIdx = declIdx,
+					.returnType = nullType,
+					.receiverSymbolIdx = NO_SYMBOL,
+					.moduleId = decl.span.moduleId,
+				};
+				symbolIdx = this.declare_function(key.name, funcInfo);
 			}
+			this.symbolTable.declSymbols[declIdx] = symbolIdx;
+			this.symbolTable.moduleSymbols.set(key, symbolIdx);
 		}
-		else
+
+		// Global variables (module-scope)
+		foreach (stmtIdx : moduleAst.moduleVarDecls)
 		{
-			// If we have a global statement that is not a variable declaration, then we have a problem
-			return this.type_error(ErrorKind.UNDECLARED_NAME, nullType, nullType, { });
+			Stmt* stmt          = &this.ast.statements[stmtIdx];
+			ModuleSymbolKey key = { .moduleId = stmt.span.moduleId, .name = this.ast.names[stmt.varDecl.nameIdx] };
+			if (this.symbolTable.moduleSymbols.has_key(key)) return this.generic_error(ErrorKind.SYMBOL_ALREADY_DECLARED, stmt.span);
+			SymbolIdx symbolIdx = this.symbols_len();
+			this.symbolTable.symbols.push({ .kind = SymbolKind.GLOBAL_VAR, .name = key.name, .stmtIdx = stmtIdx, .type = nullType });
+			this.symbolTable.stmtSymbols[stmtIdx] = symbolIdx;
+			this.symbolTable.moduleSymbols.set(key, symbolIdx);
 		}
 	}
 	return type_ok(nullType);
 }
 
-<*
- Helper to get a struct index in globals::structNamesToIdx. If not present, add a new entry and return the index at which it was added
-*>
-fn int get_struct_idx_bind_if_needed(String name, Allocator outputAllocator)
+fn TypeResult SemanticAnalyzer.fill_globals(SemanticAnalyzer* this)
 {
-	int? structTypeIdx = globals::structNamesToIdx.get(name);
-	if (catch err = structTypeIdx)
+	foreach (&moduleAst : this.ast.moduleAsts)
 	{
-		int nextIdx = (int)globals::structTypes.len();
-		CompStructTypeInfo structInfo = {
-			.typeIndex = nextIdx,
-		};
-		globals::structTypes.push(structInfo);
-		String nameCopy = String.copy(name, outputAllocator);
-		globals::structNamesToIdx[nameCopy] = nextIdx;
-		return nextIdx;
+		for (sz i = 0; i < moduleAst.moduleVarDecls.len(); i++)
+		{
+			StmtIdx stmtIdx = (StmtIdx)moduleAst.moduleVarDecls[i];
+			Stmt* stmt      = &this.ast.statements[stmtIdx];
+			if (stmt.kind == StmtKind.DECL)
+			{
+				TypeResult lhsType = this.create_type_from_ast(&stmt.varDecl.type);
+				if (lhsType.hadError)
+				{
+					return lhsType;
+				}
+				// If the type was valid, complete the global registered in its declaring module.
+				SymbolIdx symbolIdx = this.symbolTable.stmtSymbols[stmtIdx];
+				this.symbolTable.symbols[symbolIdx].type = lhsType.value;
+				debug::@log_analysis("statement %s: %s is of type %s", stmt.kind, this.ast.names[stmt.varDecl.nameIdx].text(), lhsType.value.type);
+				if (stmt.varDecl.init != parser::NO_IDX)
+				{
+					Expr* initExpr = &this.ast.expressions[stmt.varDecl.init];
+					switch (initExpr.kind)
+					{
+						case ExprKind.INT: break;
+						case ExprKind.FLOAT: break;
+						case ExprKind.DOUBLE: break;
+						case ExprKind.BOOL: break;
+						case ExprKind.NULL: break;
+						case ExprKind.STRING_LITERAL: break;
+						default:
+							return this.type_error(ErrorKind.INVALID_GLOBAL_INITIALIZER, nullType, lhsType.value, initExpr.span);
+					}
+					TypeResult rhsType = this.analyze_expr(stmt.varDecl.init);
+					if (rhsType.hadError)
+					{
+						return rhsType;
+					}
+					if (!common::type_info_matches(lhsType.value, rhsType.value))
+					{
+						return this.type_error(ErrorKind.TYPE_MISMATCH, rhsType.value, lhsType.value, initExpr.span);
+					}
+				}
+			}
+			else
+			{
+				// If we have a global statement that is not a variable declaration, then we have a problem
+				return this.type_error(ErrorKind.UNDECLARED_NAME, nullType, nullType, { });
+			}
+		}
 	}
-	else
-	{
-		return structTypeIdx;
-	}
+	return type_ok(nullType);
 }
 
 enum StructLayoutResult : char
@@ -210,8 +218,7 @@ fn TypeResult SemanticAnalyzer.fill_structs_metadata(SemanticAnalyzer* this, Lis
 			}
 
 			DeclIdx declIdx           = structDeclIndices[i];
-			Decl* decl                = &this.ast.declarations[declIdx];
-			StructLayoutResult result = this.try_fill_struct_field_info(decl, this.ast);
+			StructLayoutResult result = this.try_fill_struct_field_info(declIdx);
 
 			switch (result)
 			{
@@ -220,22 +227,25 @@ fn TypeResult SemanticAnalyzer.fill_structs_metadata(SemanticAnalyzer* this, Lis
 					remaining--;
 					madeProgress = true;
 				case StructLayoutResult.DEFER: continue;  // Try again after other structs are laid out.
-				case StructLayoutResult.ERROR: return this.type_error(ErrorKind.INVALID_TYPE, nullType, nullType, { });
+				case StructLayoutResult.ERROR: return this.errors[this.errors.len() - 1];
 			}
 		}
 		// Break out. Special error for circular references
 		if (!madeProgress)
 		{
-			return this.type_error(ErrorKind.UNRESOLVED_STRUCT, nullType, nullType, { });
+			foreach (idx, declIdx : structDeclIndices)
+			{
+				if (!done[idx]) return this.generic_error(ErrorKind.UNRESOLVED_STRUCT, this.ast.declarations[declIdx].span);
+			}
 		}
 	}
 
 	// Now do all the method info
 	for (int i = 0; i < (int)structDeclIndices.len(); i++)
 	{
-		DeclIdx declIdx = structDeclIndices[i];
-		Decl* decl      = &this.ast.declarations[declIdx];
-		this.fill_struct_method_info(decl, this.ast);
+		DeclIdx declIdx   = structDeclIndices[i];
+		TypeResult result = this.fill_struct_method_info(declIdx);
+		if (result.hadError) return result;
 	}
 	return type_ok(nullType);
 }
@@ -245,14 +255,15 @@ fn TypeResult SemanticAnalyzer.fill_structs_metadata(SemanticAnalyzer* this, Lis
  If defer is returned, it means the struct contains a field of another struct that still has undefined metadata,
  so it must be deferred to a later pass.
 *>
-fn StructLayoutResult SemanticAnalyzer.try_fill_struct_field_info(SemanticAnalyzer* this, Decl* decl, ProgramAst* ast)
+fn StructLayoutResult SemanticAnalyzer.try_fill_struct_field_info(SemanticAnalyzer* this, DeclIdx declIdx)
 {
-	int index                = get_struct_idx_bind_if_needed(this.ast.names[decl.nameIdx].text(), this.outputAllocator);
+	Decl* decl               = &this.ast.declarations[declIdx];
+	ProgramAst* ast          = this.ast;
+	int index                = this.symbolTable.symbols[this.symbolTable.declSymbols[declIdx]].type.structTypeIndex;
 	CompStructTypeInfo* info = &globals::structTypes[index];
-	String name              = ast.names[decl.nameIdx].text();
 
 	// First pass: check if we can actually fill in the info
-	StructLayoutResult fieldsAreDefined = this.check_fields_are_defined(decl, ast);
+	StructLayoutResult fieldsAreDefined = this.check_fields_are_defined(decl);
 	if (fieldsAreDefined != StructLayoutResult.OK) return fieldsAreDefined;
 
 	// CompStructTypeInfo owns its data, so we must  init() it
@@ -264,7 +275,7 @@ fn StructLayoutResult SemanticAnalyzer.try_fill_struct_field_info(SemanticAnalyz
 	// Fiedls
 	foreach (&field : decl.structDecl.fields)
 	{
-		TypeInfo fieldType = this.create_type_from_ast(&field.type, { }).value;
+		TypeInfo fieldType = this.create_type_from_ast(&field.type).value;
 		ushort fieldAlign  = fieldType.alignment();
 		ushort fieldSize   = fieldType.size();
 		// There's some ugliness with types and sizes, so make sure these casts are safe
@@ -283,7 +294,6 @@ fn StructLayoutResult SemanticAnalyzer.try_fill_struct_field_info(SemanticAnalyz
 		offset += fieldSize;
 		maxAlign = max(maxAlign, fieldAlign);
 	}
-	info.name = globals::typeInfoStrings.get_or_intern(name);
 
 	// There's some ugliness with types and sizes, so make sure these casts are safe
 	always_assert(offset < short::max);
@@ -295,14 +305,17 @@ fn StructLayoutResult SemanticAnalyzer.try_fill_struct_field_info(SemanticAnalyz
 	return StructLayoutResult.OK;
 }
 
-fn void SemanticAnalyzer.fill_struct_method_info(SemanticAnalyzer* this, Decl* decl, ProgramAst* ast)
+fn TypeResult SemanticAnalyzer.fill_struct_method_info(SemanticAnalyzer* this, DeclIdx declIdx)
 {
-	int index                      = get_struct_idx_bind_if_needed(this.ast.names[decl.nameIdx].text(), this.outputAllocator);
+	Decl* decl                     = &this.ast.declarations[declIdx];
+	ProgramAst* ast                = this.ast;
+	int index                      = this.symbolTable.symbols[this.symbolTable.declSymbols[declIdx]].type.structTypeIndex;
 	CompStructTypeInfo* structInfo = &globals::structTypes[index];
 	// Methods
 	foreach (&method : decl.structDecl.methods)
 	{
-		TypeInfo fieldType                       = this.create_type_from_ast(&method.returnType, { }).value;
+		TypeResult returnType = this.create_type_from_ast(&method.returnType);
+		if (returnType.hadError) return returnType;
 		List{TypeInfo} methodParamTypes          = { };
 		List{InternedString} methodParamNames    = { };
 		List{ParamPassMode} methodParamPassModes = { };
@@ -311,16 +324,17 @@ fn void SemanticAnalyzer.fill_struct_method_info(SemanticAnalyzer* this, Decl* d
 		methodParamPassModes.init(&globals::typeInfoAllocator, method.params.len());
 		foreach (&param : method.params)
 		{
-			TypeInfo methodParamType          = this.create_type_from_ast(&param.type, { }).value;
+			TypeResult methodParamType = this.create_type_from_ast(&param.type);
+			if (methodParamType.hadError) return methodParamType;
 			InternedString methodParamName    = globals::typeInfoStrings.get_or_intern(ast.names[param.nameIdx].text());
 			ParamPassMode methodParamPassMode = param.passMode;
-			methodParamTypes.push(methodParamType);
+			methodParamTypes.push(methodParamType.value);
 			methodParamNames.push(methodParamName);
 			methodParamPassModes.push(methodParamPassMode);
 		}
 		MethodInfo methodInfo = {
 			.name = globals::typeInfoStrings.get_or_intern(this.ast.names[method.nameIdx].text()),
-			.returnType = fieldType,
+			.returnType = returnType.value,
 			.paramTypes = methodParamTypes,
 			.paramNames = methodParamNames,
 			.paramPassModes = methodParamPassModes,
@@ -328,19 +342,21 @@ fn void SemanticAnalyzer.fill_struct_method_info(SemanticAnalyzer* this, Decl* d
 
 		structInfo.methodInfos.push(methodInfo);
 	}
+	return type_ok(nullType);
 }
 
-fn StructLayoutResult SemanticAnalyzer.check_fields_are_defined(SemanticAnalyzer* this, Decl* decl, ProgramAst* ast)
+fn StructLayoutResult SemanticAnalyzer.check_fields_are_defined(SemanticAnalyzer* this, Decl* decl)
 {
 	foreach (&field : decl.structDecl.fields)
 	{
-		TypeResult fieldTypeResult = this.create_type_from_ast(&field.type, { });
+		TypeResult fieldTypeResult = this.create_type_from_ast(&field.type);
 		if (fieldTypeResult.hadError)
 		{
 			return StructLayoutResult.ERROR;
 		}
 
 		TypeInfo fieldType = fieldTypeResult.value;
+		if (fieldType.type == ValueType.ARR_INLINE) fieldType = fieldType.element_type();
 		if (fieldType.type == ValueType.STRUCT)
 		{
 			int fieldStructIndex                = fieldType.structTypeIndex;

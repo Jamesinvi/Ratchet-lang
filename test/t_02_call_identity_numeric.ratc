@@ -1,3 +1,4 @@
+module main;
 fn bool program() {
     echo(identityDouble(2.3));
     echo(identityFloat(2.3f));

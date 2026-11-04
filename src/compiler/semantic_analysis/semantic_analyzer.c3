@@ -10,10 +10,10 @@ import globals;
 
 faultdef ANALYSIS_ERR;
 
-fn List{TypeResult} analyze(ProgramAst* ast, SymbolTable* symbolTable, Allocator outputAllocator)
+fn List{TypeResult} analyze(CompilationContext* ctx, Allocator outputAllocator)
 {
 	SemanticAnalyzer analyzer = { };
-	analyzer.init(ast, symbolTable, outputAllocator);
+	analyzer.init(ctx, outputAllocator);
 	analyzer.run();
 	defer analyzer.deinit();
 	return analyzer.errors;
@@ -21,6 +21,7 @@ fn List{TypeResult} analyze(ProgramAst* ast, SymbolTable* symbolTable, Allocator
 
 struct SemanticAnalyzer
 {
+	CompilationContext* ctx;
 	ProgramAst* ast; // input
 	SymbolTable* symbolTable; // output (inout)
 	List{TypeResult} errors; // ouput
@@ -37,10 +38,11 @@ struct SemanticAnalyzer
 }
 
 
-fn void SemanticAnalyzer.init(SemanticAnalyzer* this, ProgramAst* ast, SymbolTable* symbolTable, Allocator outputAllocator)
+fn void SemanticAnalyzer.init(SemanticAnalyzer* this, CompilationContext* ctx, Allocator outputAllocator)
 {
-	this.ast = ast;
-	this.symbolTable = symbolTable;
+	this.ctx = ctx;
+	this.ast = &ctx.ast;
+	this.symbolTable = &ctx.symbolTable;
 	this.outputAllocator = outputAllocator;
 	this.scopes = { };
 	this.errors.init(outputAllocator);
@@ -51,21 +53,21 @@ fn void SemanticAnalyzer.init(SemanticAnalyzer* this, ProgramAst* ast, SymbolTab
 	sz stmtLen = this.ast.statements.len();
 	sz declLen = this.ast.declarations.len();
 	this.symbolTable.symbols.init(outputAllocator, exprLen + stmtLen + declLen);
-	this.symbolTable.exprSymbols.init(outputAllocator, exprLen);
-	this.symbolTable.exprTypes.init(outputAllocator, exprLen);
-	this.symbolTable.stmtSymbols.init(outputAllocator, stmtLen);
-	this.symbolTable.declSymbols.init(outputAllocator, declLen);
-	this.symbolTable.functions.init(outputAllocator);
+	this.symbolTable.exprSymbols = alloc::new_array(outputAllocator, SymbolIdx, exprLen);
+	this.symbolTable.exprTypes = alloc::new_array(outputAllocator, TypeInfo, exprLen);
+	this.symbolTable.stmtSymbols = alloc::new_array(outputAllocator, SymbolIdx, stmtLen);
+	this.symbolTable.declSymbols = alloc::new_array(outputAllocator, SymbolIdx, declLen);
 	// Hashmaps
+	this.symbolTable.moduleSymbols.init(outputAllocator, 64);
+	this.symbolTable.structDeclarations.init(outputAllocator);
 	this.symbolTable.memberFieldIndices.init(outputAllocator, 64);
 	this.symbolTable.callTargets.init(outputAllocator, 64);
 
 	// Fill lists with defaults
-	common::list_append_fill{SymbolIdx}(&this.symbolTable.stmtSymbols, NO_SYMBOL, stmtLen);
-	common::list_append_fill{SymbolIdx}(&this.symbolTable.declSymbols, NO_SYMBOL, declLen);
-	common::list_append_fill{SymbolIdx}(&this.symbolTable.exprSymbols, NO_SYMBOL, exprLen);
-	common::list_append_fill{TypeInfo}(&this.symbolTable.exprTypes, nullType, exprLen);
-
+	this.symbolTable.exprTypes[..] = nullType;
+	this.symbolTable.exprSymbols[..] = NO_SYMBOL;
+	this.symbolTable.stmtSymbols[..] = NO_SYMBOL;
+	this.symbolTable.declSymbols[..] = NO_SYMBOL;
 
 	this.currentReturnType = make_type(ValueType.NULL);
 	this.returnFound = false;
@@ -90,47 +92,36 @@ fn TypeResult SemanticAnalyzer.run(SemanticAnalyzer* this)
 	TypeResult globalReturnType = type_ok(make_type(ValueType.NULL));
 	this.begin_scope(globalReturnType, false);
 
-	// Create a temporary list in which we will store all decl indices for structs
-	assert(this.ast.declarations.len() < int::max);
-	List{DeclIdx} structDeclIndices = { };
-	structDeclIndices.init(&this.localAllocator, this.ast.declarations.len() / 2);
-	// Register struct names before resolving callable signatures.
-	foreach (declIdx : this.ast.globalBlock.globalDeclarations)
-	{
-		Decl* decl = &this.ast.declarations[declIdx];
-		if (decl.kind != DeclKind.STRUCT) continue;
-		get_struct_idx_bind_if_needed(this.ast.names[decl.nameIdx].text(), this.outputAllocator);
-		structDeclIndices.push(declIdx);
-	}
-	TypeResult metaDataResult = this.fill_structs_metadata(structDeclIndices);
+	// Register every module declaration before resolving types or callable signatures.
+	TypeResult registration = this.register_module_symbols();
+	if (registration.hadError) return registration;
+	TypeResult metaDataResult = this.fill_structs_metadata(this.symbolTable.structDeclarations);
 	if (metaDataResult.hadError) return metaDataResult;
 
-	// Complete every signature before analyzing any body, including forward calls.
-	foreach (declIdx : this.ast.globalBlock.globalDeclarations)
+	foreach (&moduleAst : this.ast.moduleAsts)
 	{
-		Decl* decl = &this.ast.declarations[declIdx];
-		if (decl.kind == DeclKind.FUNCTION)
+		// Complete every signature before analyzing any body, including forward calls.
+		foreach (declIdx : moduleAst.moduleDeclarations)
 		{
-			Span span             = this.ast.statements[decl.fnDecl.body].span;
-			TypeResult returnType = this.create_type_from_ast(&decl.fnDecl.returnType, span);
-			if (returnType.hadError) return returnType;
-			FunctionAnalysisInfo info = {
-				.kind = CallTargetKind.FREE_FUN,
-				.fnDeclIdx = declIdx,
-				.returnType = returnType.value,
-				.receiverSymbolIdx = NO_SYMBOL,
-			};
-			SymbolIdx symbolIdx = this.declare_function(this.ast.names[decl.nameIdx], info, true);
-			this.symbolTable.declSymbols[declIdx] = symbolIdx;
-			TypeResult paramsType = this.declare_params(symbolIdx, &decl.fnDecl.params, NO_SYMBOL);
-			if (paramsType.hadError) return paramsType;
-		}
-		else if (decl.kind == DeclKind.STRUCT)
-		{
-			foreach (methodIdx, &method : decl.structDecl.methods)
+			Decl* decl = &this.ast.declarations[declIdx];
+			if (decl.kind == DeclKind.FUNCTION)
 			{
-				TypeResult result = this.declare_method(declIdx, (int)methodIdx, method);
-				if (result.hadError) return result;
+				TypeResult returnType = this.create_type_from_ast(&decl.fnDecl.returnType);
+				if (returnType.hadError) return returnType;
+				SymbolIdx symbolIdx = this.symbolTable.declSymbols[declIdx];
+				Symbol* symbol      = &this.symbolTable.symbols[symbolIdx];
+				symbol.type = returnType.value;
+				this.symbolTable.functions[symbol.funcIdx].returnType = returnType.value;
+				TypeResult paramsType = this.declare_params(symbolIdx, &decl.fnDecl.params, NO_SYMBOL);
+				if (paramsType.hadError) return paramsType;
+			}
+			else if (decl.kind == DeclKind.STRUCT)
+			{
+				foreach (methodIdx, &method : decl.structDecl.methods)
+				{
+					TypeResult result = this.declare_method(declIdx, (int)methodIdx, method);
+					if (result.hadError) return result;
+				}
 			}
 		}
 	}
@@ -154,7 +145,7 @@ fn TypeResult SemanticAnalyzer.run(SemanticAnalyzer* this)
 			.returnType = nativeFn.returnType,
 			.receiverSymbolIdx = NO_SYMBOL,
 		};
-		SymbolIdx symbolIdx = this.declare_function(name, info, true);
+		SymbolIdx symbolIdx = this.declare_function(name, info);
 		sz nextFreeIdx      = 0;
 		SymbolIdx[] params  = mem::alloc::alloc_array(this.outputAllocator, SymbolIdx, nativeFn.params.len);
 		foreach (param : nativeFn.params)
@@ -186,19 +177,13 @@ fn TypeResult SemanticAnalyzer.run(SemanticAnalyzer* this)
 		{
 			case DeclKind.FUNCTION:
 				TypeResult declType = this.analyze_fn(decl, i);
-				if (declType.hadError)
-				{
-					return declType;
-				}
+				if (declType.hadError) return declType;
 			case DeclKind.STRUCT:
 				foreach (methodIdx, &method : decl.structDecl.methods)
 				{
 					assert(methodIdx < int::max);
 					TypeResult declType = this.analyze_method(method, (int)methodIdx);
-					if (declType.hadError)
-					{
-						return declType;
-					}
+					if (declType.hadError) return declType;
 				}
 			default: return this.type_error(ErrorKind.INVALID_TYPE, nullType, nullType, { });
 		}
@@ -206,7 +191,7 @@ fn TypeResult SemanticAnalyzer.run(SemanticAnalyzer* this)
 	return type_ok(make_type(ValueType.NULL));
 }
 
-fn SymbolIdx SemanticAnalyzer.declare_function(SemanticAnalyzer* this, InternedString name, FunctionAnalysisInfo info, bool visible)
+fn SymbolIdx SemanticAnalyzer.declare_function(SemanticAnalyzer* this, InternedString name, FunctionAnalysisInfo info)
 {
 	SymbolIdx symbolIdx = this.symbols_len();
 	Symbol symbol = {
@@ -218,7 +203,7 @@ fn SymbolIdx SemanticAnalyzer.declare_function(SemanticAnalyzer* this, InternedS
 	info.symbolIdx = symbolIdx;
 	this.symbolTable.symbols.push(symbol);
 	this.symbolTable.functions.push(info);
-	if (visible) this.current_scope().visibleSymbols.push(symbolIdx);
+	if (info.kind == CallTargetKind.NATIVE_FUN) this.current_scope().visibleSymbols.push(symbolIdx);
 	return symbolIdx;
 }
 
@@ -231,7 +216,7 @@ fn TypeResult SemanticAnalyzer.declare_params(SemanticAnalyzer* this, SymbolIdx 
 	if (receiverSymbolIdx != NO_SYMBOL) paramSymbols[nextFreeIdx++] = receiverSymbolIdx;
 	foreach (&param : *params)
 	{
-		TypeResult paramType = this.create_type_from_ast(&param.type, param.span);
+		TypeResult paramType = this.create_type_from_ast(&param.type);
 		if (paramType.hadError) return paramType;
 		paramSymbols[nextFreeIdx++] = this.symbols_len();
 		Symbol paramSymbol = {
@@ -249,21 +234,15 @@ fn TypeResult SemanticAnalyzer.declare_params(SemanticAnalyzer* this, SymbolIdx 
 
 fn TypeResult SemanticAnalyzer.declare_method(SemanticAnalyzer* this, DeclIdx structDeclIdx, int methodIdx, MethodDeclAst* method)
 {
-	Span span             = this.ast.statements[method.body].span;
-	TypeResult returnType = this.create_type_from_ast(&method.returnType, span);
+	TypeResult returnType = this.create_type_from_ast(&method.returnType);
 	if (returnType.hadError) return returnType;
-	TypeAst receiverTypeAst = {
-		.tokenType = TokenType.IDENTIFIER,
-		.arraySize = common::NO_LENGTH,
-		.nameIdx = this.ast.declarations[structDeclIdx].nameIdx,
-	};
-	TypeResult receiverType = this.create_type_from_ast(&receiverTypeAst, span);
-	if (receiverType.hadError) return receiverType;
+	// The receiver belongs to this declaration even when another imported type has the same name.
+	TypeInfo receiverType       = this.symbolTable.symbols[this.symbolTable.declSymbols[structDeclIdx]].type;
 	SymbolIdx receiverSymbolIdx = this.symbols_len();
 	this.symbolTable.symbols.push(
 		{
 			.kind = SymbolKind.RECEIVER,
-			.type = receiverType.value,
+			.type = receiverType,
 			.passMode = ParamPassMode.INOUT,
 		}
 	);
@@ -273,7 +252,7 @@ fn TypeResult SemanticAnalyzer.declare_method(SemanticAnalyzer* this, DeclIdx st
 		.returnType = returnType.value,
 		.receiverSymbolIdx = receiverSymbolIdx,
 	};
-	SymbolIdx symbolIdx = this.declare_function(this.ast.names[method.nameIdx], info, false);
+	SymbolIdx symbolIdx = this.declare_function(this.ast.names[method.nameIdx], info);
 	return this.declare_params(symbolIdx, &method.params, receiverSymbolIdx);
 }
 
@@ -379,7 +358,7 @@ fn bool SemanticAnalyzer.try_resolve_native_method_call(SemanticAnalyzer* this, 
 				.receiverSymbolIdx = receiverSymbolIdx,
 				.params = params,
 			};
-			symbolIdx = this.declare_function(methodName, info, false);
+			symbolIdx = this.declare_function(methodName, info);
 		}
 		*out = this.analyze_call_arguments(callExprIdx, symbolIdx, receiverExprIdx);
 		return true;
@@ -392,7 +371,7 @@ fn TypeResult SemanticAnalyzer.analyze_fn(SemanticAnalyzer* this, Decl* decl, De
 {
 	FnDeclAst* fnDecl          = &decl.fnDecl;
 	Span fnSpan                = this.ast.statements[fnDecl.body].span;
-	TypeResult expectedRetType = this.create_type_from_ast(&fnDecl.returnType, fnSpan);
+	TypeResult expectedRetType = this.create_type_from_ast(&fnDecl.returnType);
 	if (expectedRetType.hadError)
 	{
 		return expectedRetType;
@@ -432,7 +411,7 @@ fn TypeResult SemanticAnalyzer.analyze_fn(SemanticAnalyzer* this, Decl* decl, De
 fn TypeResult SemanticAnalyzer.analyze_method(SemanticAnalyzer* this, MethodDeclAst* methodDecl, int methodIdx)
 {
 	Span methodSpan            = this.ast.statements[methodDecl.body].span;
-	TypeResult expectedRetType = this.create_type_from_ast(&methodDecl.returnType, methodSpan);
+	TypeResult expectedRetType = this.create_type_from_ast(&methodDecl.returnType);
 	if (expectedRetType.hadError)
 	{
 		return expectedRetType;
@@ -472,23 +451,6 @@ fn TypeResult SemanticAnalyzer.analyze_method(SemanticAnalyzer* this, MethodDecl
 	return type_ok(expectedRetType.value);
 }
 
-fn DeclIdx SemanticAnalyzer.find_struct_decl_idx(SemanticAnalyzer* this, int structTypeIndex)
-{
-	// Search for a struct that has the same structTypeIndex
-	assert(this.ast.declarations.len() < int::max);
-	foreach (idx, &decl : this.ast.declarations)
-	{
-		int index = (int)idx;
-		if (decl.kind != DeclKind.STRUCT) continue;
-		String structName = this.ast.names[decl.nameIdx].text();
-		if (!globals::structNamesToIdx.has_key(structName)) continue;
-		int? indexInStructNames = globals::structNamesToIdx.get(structName);
-		if (catch err = indexInStructNames) continue;
-		if (indexInStructNames == structTypeIndex) return index;
-	}
-	return parser::NO_IDX;
-}
-
 fn int SemanticAnalyzer.find_method_idx(SemanticAnalyzer* this, StructDeclAst* structDecl, InternedString name)
 {
 	for (sz i = 0; i < structDecl.methods.len(); i++)
@@ -513,8 +475,12 @@ fn TypeResult SemanticAnalyzer.analyze_stmt(SemanticAnalyzer* this, StmtIdx stmt
 		case StmtKind.EXPR: return this.analyze_expr(stmt.exprStmt);
 		case StmtKind.ECHO: return this.analyze_expr(stmt.echoStmt);
 		case StmtKind.DECL:
-			TypeResult lhsType = this.create_type_from_ast(&stmt.varDecl.type, stmt.span);
+			TypeResult lhsType = this.create_type_from_ast(&stmt.varDecl.type);
 			if (lhsType.hadError) return lhsType;
+			if (this.current_scope().contains(this.ast.names[stmt.varDecl.nameIdx], this.symbolTable))
+			{
+				return this.generic_error(ErrorKind.SYMBOL_ALREADY_DECLARED, stmt.span);
+			}
 			SymbolIdx symbolIdx = this.symbols_len();
 			Symbol symbol = { .kind = SymbolKind.LOCAL, .name = this.ast.names[stmt.varDecl.nameIdx], .stmtIdx = stmtIdx, .type = lhsType.value };
 			this.symbolTable.symbols.push(symbol);
@@ -636,6 +602,7 @@ fn TypeResult SemanticAnalyzer.analyze_expr(SemanticAnalyzer* this, ExprIdx expr
 	{
 		case ExprKind.VAR: result = this.analyze_expr_var(exprIdx);
 		case ExprKind.INT: result = type_ok(make_type(ValueType.INT));
+		case ExprKind.RUNE: result = type_ok(make_type(ValueType.RUNE));
 		case ExprKind.FLOAT: result = type_ok(make_type(ValueType.FLOAT));
 		case ExprKind.DOUBLE: result = type_ok(make_type(ValueType.DOUBLE));
 		case ExprKind.BOOL: result = type_ok(make_type(ValueType.BOOL));
@@ -661,7 +628,7 @@ fn TypeResult SemanticAnalyzer.analyze_expr(SemanticAnalyzer* this, ExprIdx expr
 fn TypeResult SemanticAnalyzer.analyze_expr_new(SemanticAnalyzer* this, ExprIdx exprIdx)
 {
 	Expr* expr            = &this.ast.expressions[exprIdx];
-	TypeResult targetType = this.create_type_from_ast(&expr.new.type, expr.span);
+	TypeResult targetType = this.create_type_from_ast(&expr.new.type);
 	// if we had an error return it. If instead we're allocating a non-ref lke value with new,
 	// it's a mistake:
 	// int& a = new int { 5 } <- invalid
@@ -709,6 +676,7 @@ fn bool SemanticAnalyzer.try_resolve_visible_symbol(SemanticAnalyzer* this, Inte
 		}
 		scopeIdx = this.scopes.items[scopeIdx].enclosingIdx;
 	}
+	// Built-in functions in scope 0 are checked after lexical scopes.
 	Stack{SymbolIdx}* globalScopeSymbols = &this.scopes.items[0].visibleSymbols;
 	for (sz i = (sz)globalScopeSymbols.size - 1; i >= 0; i--)
 	{
@@ -724,15 +692,60 @@ fn bool SemanticAnalyzer.try_resolve_visible_symbol(SemanticAnalyzer* this, Inte
 fn TypeResult SemanticAnalyzer.analyze_expr_var(SemanticAnalyzer* this, ExprIdx exprIdx)
 {
 	Expr* expr          = &this.ast.expressions[exprIdx];
-	InternedString name = this.ast.names[expr.varExpr];
+	InternedString name = this.ast.names[expr.varExpr.name];
 	SymbolIdx symbolIdx = NO_SYMBOL;
 	debug::@log_analysis("analyzing expr_var '%s'", name.text());
-	if (this.try_resolve_visible_symbol(name, &symbolIdx))
+	// Try to resolve the symbol in lexical scopes unless it has a module qualifier.
+	if (expr.varExpr.qualifier != parser::NO_IDX || !this.try_resolve_visible_symbol(name, &symbolIdx))
 	{
-		this.symbolTable.exprSymbols[exprIdx] = symbolIdx;
-		return type_ok(this.symbolTable.symbols[symbolIdx].type);
+		TypeResult resolved = this.resolve_module_symbol(name, expr.varExpr.qualifier, expr.span, &symbolIdx);
+		if (resolved.hadError) return resolved;
 	}
-	return this.type_error(ErrorKind.UNDECLARED_NAME, nullType, nullType, expr.span);
+	if (this.symbolTable.symbols[symbolIdx].kind == SymbolKind.TYPE) return this.generic_error(ErrorKind.INVALID_TYPE, expr.span);
+	this.symbolTable.exprSymbols[exprIdx] = symbolIdx;
+	return type_ok(this.symbolTable.symbols[symbolIdx].type);
+}
+
+fn TypeResult SemanticAnalyzer.resolve_module_symbol(SemanticAnalyzer* this, InternedString name, NameIdx qualifierIdx, Span span, SymbolIdx* symbolIdx)
+{
+	// If a qualifier exists it must look something like module::name.
+	if (qualifierIdx != parser::NO_IDX)
+	{
+		InternedString qualifier = this.ast.names[qualifierIdx];
+		ModuleID? moduleId       = this.ctx.moduleNamesToIds.get(qualifier.text());
+		// Confirm it exists as a real module
+		if (catch err = moduleId) return this.generic_error(ErrorKind.UNKNOWN_MODULE, span);
+		// Search for the symbol in the specified module
+		*symbolIdx = this.find_symbol_in_module(moduleId, name);
+	}
+	else
+	{
+		// Otherwise, it might be a function, global or type visible from this file.
+		// Look for a function, global or type in the current module
+		*symbolIdx = this.find_symbol_in_module(span.moduleId, name);
+		// Check imported modules too, to find potential duplicates
+		foreach (importStmtIdx : this.ast.moduleAsts[span.moduleId].moduleImports)
+		{
+			Stmt* importStmt = &this.ast.statements[importStmtIdx];
+			// Ignore import statements that are not in the current file
+			if (importStmt.span.fileName != span.fileName) continue;
+			SymbolIdx candidate = this.find_symbol_in_module(importStmt.useStmt.moduleId, name);
+			if (candidate == NO_SYMBOL) continue;
+			// If symbolIdx existed and we got another match, two modules define the same name.
+			if (*symbolIdx != NO_SYMBOL && *symbolIdx != candidate) return this.generic_error(ErrorKind.AMBIGUOUS_NAME, span);
+			*symbolIdx = candidate;
+		}
+	}
+	// If no visible symbol matched, report the undeclared name
+	if (*symbolIdx == NO_SYMBOL) return this.generic_error(ErrorKind.UNDECLARED_NAME, span);
+	return type_ok(this.symbolTable.symbols[*symbolIdx].type);
+}
+
+fn SymbolIdx SemanticAnalyzer.find_symbol_in_module(SemanticAnalyzer* this, ModuleID moduleId, InternedString name)
+{
+	debug::@log_analysis("looking for %s in %s", name.text(), this.ctx.source.modules[moduleId].name.text());
+	ModuleSymbolKey key = { .moduleId = moduleId, .name = name };
+	return this.symbolTable.moduleSymbols.get(key) ?? NO_SYMBOL;
 }
 
 fn TypeResult SemanticAnalyzer.analyze_expr_unary(SemanticAnalyzer* this, ExprIdx exprIdx)
@@ -760,7 +773,7 @@ fn TypeResult SemanticAnalyzer.analyze_expr_cast(SemanticAnalyzer* this, ExprIdx
 	TypeResult source = this.analyze_expr(expr.cast.value);
 	if (source.hadError) return source;
 
-	TypeResult target = this.create_type_from_ast(&expr.cast.targetType, expr.span);
+	TypeResult target = this.create_type_from_ast(&expr.cast.targetType);
 	if (target.hadError) return target;
 
 	if (!is_numeric_type(source.value) || !is_numeric_type(target.value)) return this.type_error(ErrorKind.TYPE_MISMATCH, source.value, target.value, expr.span);
@@ -915,7 +928,7 @@ fn TypeResult SemanticAnalyzer.analyze_expr_call(SemanticAnalyzer* this, ExprIdx
 		bool isArray      = baseInfo.is_heap_array();
 		if (isStruct)
 		{
-			DeclIdx structDeclIdx     = this.find_struct_decl_idx(baseInfo.structTypeIndex);
+			DeclIdx structDeclIdx     = this.symbolTable.structDeclarations[baseInfo.structTypeIndex];
 			InternedString methodName = this.ast.names[calleeExpr.member.memberIdx];
 			TypeResult resolved       = { };
 			if (this.try_resolve_method_call(structDeclIdx, methodName, exprIdx, calleeExpr.member.base, &resolved))
@@ -938,9 +951,9 @@ fn TypeResult SemanticAnalyzer.analyze_expr_call(SemanticAnalyzer* this, ExprIdx
 			}
 		}
 	}
-	if (calleeExpr.kind == ExprKind.VAR && this.currentStructDeclIdx != parser::NO_IDX)
+	if (calleeExpr.kind == ExprKind.VAR && calleeExpr.varExpr.qualifier == parser::NO_IDX && this.currentStructDeclIdx != parser::NO_IDX)
 	{
-		InternedString methodName = this.ast.names[calleeExpr.varExpr];
+		InternedString methodName = this.ast.names[calleeExpr.varExpr.name];
 		TypeResult resolved       = { };
 		if (this.try_resolve_method_call(this.currentStructDeclIdx, methodName, exprIdx, parser::NO_IDX, &resolved))
 		{
@@ -1069,7 +1082,7 @@ fn TypeResult SemanticAnalyzer.analyze_expr_member(SemanticAnalyzer* this, ExprI
 		return this.type_error(ErrorKind.INVALID_TYPE, baseInfo, baseInfo, expr.span);
 	}
 
-	DeclIdx structDeclIdx = this.find_struct_decl_idx(baseInfo.structTypeIndex);
+	DeclIdx structDeclIdx = this.symbolTable.structDeclarations[baseInfo.structTypeIndex];
 	if (structDeclIdx == parser::NO_IDX)
 	{
 		return this.type_error(ErrorKind.INVALID_TYPE, baseInfo, baseInfo, expr.span);
@@ -1084,7 +1097,7 @@ fn TypeResult SemanticAnalyzer.analyze_expr_member(SemanticAnalyzer* this, ExprI
 		if (declName.id == fieldName.id)
 		{
 			this.symbolTable.memberFieldIndices[exprIdx] = fieldIdx;
-			return this.create_type_from_ast(&field.type, expr.span);
+			return type_ok(globals::structTypes[baseInfo.structTypeIndex].fieldInfos[fieldIdx].typeInfo);
 		}
 		fieldIdx++;
 	}

@@ -79,6 +79,7 @@ enum MirOperandKind : char (String asStr)
 	REGISTER   { "reg" },
 	PLACE      { "place" },
 	IMM_INT    { "imm_i" },
+	IMM_RUNE   { "imm_r" },
 	IMM_FLOAT  { "imm_f" },
 	IMM_DOUBLE { "imm_d" },
 	IMM_BOOL   { "imm_b" },
@@ -103,6 +104,7 @@ struct MirOperand
 		MirBlockIdx blockIdx;
 		MirFunctionIdx fnCalleeIdx;
 		int immInt;
+		uint immRune;
 		float immFloat;
 		double immDouble;
 		bool immBool;

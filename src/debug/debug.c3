@@ -4,6 +4,7 @@ import compiler;
 import lexer;
 import common;
 import log;
+import std::io;
 
 macro @print_tokens(lexer::Lexer* sc)
 {
@@ -11,6 +12,14 @@ macro @print_tokens(lexer::Lexer* sc)
 		sc.print_tokens();
 	$endif
 }
+
+macro @print_modules(ProgramSource* source)
+{
+	$if ($feat(SHOW_MODULES)):
+		common::print_modules(source);
+	$endif
+}
+
 
 macro @log_parse(String msg, args...)
 {
@@ -57,5 +66,10 @@ macro @print_type_stack(Stack{TypeInfo}* typeStack)
 			log::logn("\n----------------");
 		}
 	$endif
+}
+
+macro @print(x = "")
+{
+	io::printn(x);
 }
 

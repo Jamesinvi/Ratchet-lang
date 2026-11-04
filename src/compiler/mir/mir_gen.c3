@@ -103,22 +103,26 @@ fn MirGenResult MirGenerator.run(MirGenerator* this)
 		this.output.functions.push(function);
 	}
 
-	// Global declarations carry static initial values; they do not emit executable MIR.
-	foreach (stmtIdx : this.inputAst.globalBlock.globalStatements)
+	foreach (&moduleAst : this.inputAst.moduleAsts)
 	{
-		Stmt* stmt = &this.inputAst.statements[stmtIdx];
-		assert(stmt.kind == StmtKind.DECL);
-		SymbolIdx symbolIdx = this.symbolTable.stmtSymbols[stmtIdx];
-		MirGlobal global = {
-			.symbolIdx = symbolIdx,
-			.type = this.symbolTable.symbols[symbolIdx].type,
-			.hasInitializer = stmt.varDecl.init != parser::NO_IDX,
-		};
-		if (global.hasInitializer)
+		// Global declarations carry static initial values; they do not emit executable MIR.
+
+		foreach (stmtIdx : moduleAst.moduleVarDecls)
 		{
-			global.initialValue = this.lower_global_initializer(stmt.varDecl.init);
+			Stmt* stmt = &this.inputAst.statements[stmtIdx];
+			assert(stmt.kind == StmtKind.DECL);
+			SymbolIdx symbolIdx = this.symbolTable.stmtSymbols[stmtIdx];
+			MirGlobal global = {
+				.symbolIdx = symbolIdx,
+				.type = this.symbolTable.symbols[symbolIdx].type,
+				.hasInitializer = stmt.varDecl.init != parser::NO_IDX,
+			};
+			if (global.hasInitializer)
+			{
+				global.initialValue = this.lower_global_initializer(stmt.varDecl.init);
+			}
+			this.output.globals.push(global);
 		}
-		this.output.globals.push(global);
 	}
 
 	// Function pass: all callees now exist, so forward calls and recursion are safe.
@@ -552,6 +556,7 @@ fn MirOperand MirGenerator.lower_expr(MirGenerator* this, ExprIdx exprIdx)
 	switch (expr.kind)
 	{
 		case ExprKind.INT: return { .kind = MirOperandKind.IMM_INT, .immInt = expr.intLiteral };
+		case ExprKind.RUNE: return { .kind = MirOperandKind.IMM_RUNE, .immRune = expr.runeLiteral };
 		case ExprKind.FLOAT: return { .kind = MirOperandKind.IMM_FLOAT, .immFloat = expr.floatLiteral };
 		case ExprKind.DOUBLE: return { .kind = MirOperandKind.IMM_DOUBLE, .immDouble = expr.doubleLiteral };
 		case ExprKind.BOOL: return { .kind = MirOperandKind.IMM_BOOL, .immBool = expr.boolLiteral };

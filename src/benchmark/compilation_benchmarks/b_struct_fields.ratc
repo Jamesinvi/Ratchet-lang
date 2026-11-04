@@ -1,3 +1,4 @@
+module main;
 // Compilation benchmark: nested value layouts, struct copies, fields, and method receivers.
 // Work is in the source structure; runtime loops stay small.
 

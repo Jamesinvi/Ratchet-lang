@@ -1,3 +1,4 @@
+module main;
 fn bool program(){
     int a = 35;
     int b = 10;

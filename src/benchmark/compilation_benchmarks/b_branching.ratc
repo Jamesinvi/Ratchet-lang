@@ -1,3 +1,4 @@
+module main;
 // Compilation benchmark: nested scopes, conditions, loops, break, and continue.
 // Work is in the source structure; runtime loops stay small.
 

@@ -13,7 +13,7 @@ fn int main(String[] args)
 	}
 	String filename = args[1];
 
-	CompilationResult result = compile_file(filename);
+	CompilationResult result = compile_program(filename);
 
 	if (result.outcome != CompilationOutcome.NO_ERROR)
 	{

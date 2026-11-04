@@ -11,6 +11,11 @@ struct InternedString
 	StringID id;
 }
 
+fn bool InternedString.equals(InternedString* this, InternedString other) @operator(==)
+{
+	return this.id == other.id && this.owner == other.owner;
+}
+
 macro String InternedString.text(InternedString* this)
 {
 	return this.owner.strings[this.id];
@@ -43,5 +48,10 @@ fn InternedString StringInterner.get_or_intern(StringInterner* this, String inpu
 		return internedString;
 	}
 	return found;
+}
+
+fn bool StringInterner.is_interned(StringInterner* this, String toCheck)
+{
+	return this.ids.has_key(toCheck);
 }
 

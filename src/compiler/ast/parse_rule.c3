@@ -56,6 +56,7 @@ ParseRule[]rules = {
   [TokenType.LESS_EQUAL.ordinal]    = {null,                    &Parser.binary,     Precedence.COMPARISON},
   [TokenType.IDENTIFIER.ordinal]    = {&Parser.variable,        null,               Precedence.NONE},
   [TokenType.THIS.ordinal]    		= {&Parser.this_kwrd,       null,               Precedence.NONE},
+  [TokenType.RUNE.ordinal]			= {&Parser.rune,            null,               Precedence.NONE},
   [TokenType.STRING_LITERAL.ordinal]= {&Parser.string,          null,               Precedence.NONE},
   [TokenType.INTEGER.ordinal]       = {&Parser.number,          null,               Precedence.NONE},
   [TokenType.FLOAT.ordinal]         = {&Parser.number,          null,               Precedence.NONE},

@@ -9,18 +9,21 @@ alias Byte = char;
 
 faultdef PARSE_ERROR;
 
-fn ProgramAst? run_parser(List{Token} tokens, Allocator outputAllocator)
+fn ProgramAst? run_parser(List{Token} tokens, CompilationContext* ctx, Allocator outputAllocator)
 {
 	Parser parser = { };
-	parser.init(tokens, outputAllocator);
+	parser.init(tokens, ctx, outputAllocator);
 	return parser.run();
 }
 
 struct Parser
 {
 	List{Token} input;
+	ProgramSource* source;
+	CompilationContext* ctx;
 	Token* current;
 	Token* previous;
+	ModuleID currentModuleId;
 	ProgramAst outputAst;
 	bool hadError;
 	bool panicMode;
@@ -29,30 +32,46 @@ struct Parser
 
 // ---------- Lifecycle ----------
 
-fn void Parser.init(Parser* this, List{Token} tokens, Allocator outputAllocator)
+fn void Parser.init(Parser* this, List{Token} tokens, CompilationContext* ctx, Allocator outputAllocator)
 {
+	this.ctx = ctx;
 	this.outputAllocator = outputAllocator;
 	this.input = tokens;
 	this.hadError = false;
 	this.panicMode = false;
+	this.currentModuleId = 0;
+	this.source = &ctx.source;
 
 	this.current = &(this.input[0]);
 	this.previous = this.current;
 
 	this.outputAst = { };
-	this.outputAst.init(outputAllocator);
-
-	this.predeclare_structs();
-	this.predeclare_functions();
+	this.outputAst.init(this.source.modules.len, outputAllocator);
+	this.outputAst.source = this.source;
+	this.outputAst.moduleAsts = alloc::new_array(this.outputAllocator, ModuleAst, this.source.modules.len);
 }
 
 // ---------- Top-level compile pipeline ----------
 
 fn ProgramAst? Parser.run(Parser* parser)
 {
-	while (!parser.match(TokenType.EOF))
+	while (!parser.hadError && !parser.match(TokenType.EOP))
 	{
-		parser.declaration();
+		if (parser.match(TokenType.MODULE))
+		{
+			parser.consume(TokenType.IDENTIFIER, "Modules must be followed by a name");
+			parser.currentModuleId = parser.get_module_id_from_name(parser.previous);
+			parser.consume(TokenType.SEMICOLON, "Module name must be followed by ';'");
+		}
+		else if (parser.match(TokenType.USE))
+		{
+			StmtIdx useStmtIdx = parser.use_statement();
+			parser.outputAst.moduleAsts[parser.currentModuleId].moduleImports.push(useStmtIdx);
+		}
+		else
+		{
+			parser.declaration();
+		}
 	}
 	if (parser.hadError)
 	{
@@ -67,15 +86,19 @@ fn void Parser.declaration(Parser* this)
 {
 	if (this.match(TokenType.FN))
 	{
-		this.outputAst.globalBlock.globalDeclarations.push(this.fun_declaration());
+		this.outputAst.moduleAsts[this.currentModuleId].moduleDeclarations.push(this.fun_declaration());
 	}
 	else if (this.match(TokenType.STRUCT_T))
 	{
-		this.outputAst.globalBlock.globalDeclarations.push(this.struct_declaration());
+		this.outputAst.moduleAsts[this.currentModuleId].moduleDeclarations.push(this.struct_declaration());
 	}
-	else if (this.check_any_type_token())
+	else if (this.check_var_declaration())
 	{
-		this.outputAst.globalBlock.globalStatements.push(this.var_declaration());
+		this.outputAst.moduleAsts[this.currentModuleId].moduleVarDecls.push(this.var_declaration());
+	}
+	else if (this.match(TokenType.EOF))
+	{
+		// noop
 	}
 	else
 	{
@@ -123,34 +146,34 @@ fn StmtIdx Parser.statement(Parser* this)
 fn StmtIdx Parser.break_statement(Parser* this)
 {
 	debug::@log_parse("break statement at %s", (this.previous - 1).value());
-	int line = this.current.line;
+	Span span = this.span_from_token(this.previous);
 	this.consume(TokenType.SEMICOLON, "Expected ';' after break");
 
 	Stmt stmt = { .kind = StmtKind.BREAK };
-	stmt.span = { .line = line };
+	stmt.span = span;
 	return this.push_stmt_get_idx(&stmt);
 }
 
 fn StmtIdx Parser.continue_statement(Parser* this)
 {
 	debug::@log_parse("continue statement at %s", (this.previous - 1).value());
-	int line = this.current.line;
+	Span span = this.span_from_token(this.previous);
 	this.consume(TokenType.SEMICOLON, "Expected ';' after continue");
 
 	Stmt stmt = { .kind = StmtKind.CONTINUE };
-	stmt.span = { .line = line };
+	stmt.span = span;
 	return this.push_stmt_get_idx(&stmt);
 }
 
 fn StmtIdx Parser.expression_statement(Parser* this)
 {
 	debug::@log_parse("expression_statement at %s", (this.previous - 1).value());
-	int line        = this.current.line;
+	Span span       = this.span_from_token(this.current);
 	ExprIdx exprIdx = this.expression();
 	this.consume(TokenType.SEMICOLON, "Expected ';' after statement.");
 
 	Stmt stmt = { .kind = StmtKind.EXPR };
-	stmt.span = { .line = line };
+	stmt.span = span;
 	stmt.exprStmt = exprIdx;
 	return this.push_stmt_get_idx(&stmt);
 }
@@ -158,23 +181,37 @@ fn StmtIdx Parser.expression_statement(Parser* this)
 fn StmtIdx Parser.echo_statement(Parser* this)
 {
 	debug::@log_parse("echo_statement at %s", (this.previous - 1).value());
-	int line        = this.previous.line;
+	Span span       = this.span_from_token(this.previous);
 	ExprIdx exprIdx = this.expression();
 	this.consume(TokenType.SEMICOLON, "Expected ';' after statement.");
 
 	Stmt stmt = { .kind = StmtKind.ECHO };
-	stmt.span = { .line = line };
+	stmt.span = span;
 	stmt.echoStmt = exprIdx;
+	return this.push_stmt_get_idx(&stmt);
+}
+
+fn StmtIdx Parser.use_statement(Parser* this)
+{
+	debug::@log_parse("use_statement at %s", this.previous.value());
+	Span span = this.span_from_token(this.previous);
+	this.consume(TokenType.IDENTIFIER, "Expected module name after 'use'");
+	ModuleID moduleId = this.get_module_id_from_name(this.previous);
+	this.consume(TokenType.SEMICOLON, "Expected ';' after statement.");
+
+	UseStmt useStmt = { .moduleId = moduleId };
+	Stmt stmt       = { .kind = StmtKind.USE, .useStmt = useStmt };
+	stmt.span = span;
 	return this.push_stmt_get_idx(&stmt);
 }
 
 fn StmtIdx Parser.return_statement(Parser* this)
 {
 	debug::@log_parse("return_statement at %s at %s", this.previous.value(), this.current.value());
-	int line = this.previous.line;
+	Span span = this.span_from_token(this.previous);
 
 	Stmt stmt = { .kind = StmtKind.RETURN };
-	stmt.span = { .line = line };
+	stmt.span = span;
 
 	if (this.check(TokenType.SEMICOLON))
 	{
@@ -192,7 +229,7 @@ fn StmtIdx Parser.return_statement(Parser* this)
 fn StmtIdx Parser.if_statement(Parser* this)
 {
 	debug::@log_parse("if_statement at %s", this.current.value());
-	int line = this.previous.line;
+	Span span = this.span_from_token(this.previous);
 
 	this.consume(TokenType.LEFT_PAREN, "Expect '(' after 'if'.");
 	ExprIdx condIdx = this.expression();
@@ -209,7 +246,7 @@ fn StmtIdx Parser.if_statement(Parser* this)
 	}
 
 	Stmt stmt = { .kind = StmtKind.IF };
-	stmt.span = { .line = line };
+	stmt.span = span;
 	stmt.ifStmt = { .cond = condIdx, .thenBlock = thenIdx, .elseBlock = elseIdx };
 	return this.push_stmt_get_idx(&stmt);
 }
@@ -218,7 +255,7 @@ fn StmtIdx Parser.if_statement(Parser* this)
 fn StmtIdx Parser.while_statement(Parser* this)
 {
 	debug::@log_parse("while_statement at %s", this.current.value());
-	int line = this.previous.line;
+	Span span = this.span_from_token(this.previous);
 
 	this.consume(TokenType.LEFT_PAREN, "Expect '(' after 'while'.");
 	ExprIdx condIdx = this.expression();
@@ -228,7 +265,7 @@ fn StmtIdx Parser.while_statement(Parser* this)
 	StmtIdx bodyIdx = this.block();
 
 	Stmt stmt = { .kind = StmtKind.WHILE };
-	stmt.span = { .line = line };
+	stmt.span = span;
 	stmt.whileStmt = { .cond = condIdx, .body = bodyIdx };
 	return this.push_stmt_get_idx(&stmt);
 }
@@ -237,7 +274,7 @@ fn StmtIdx Parser.block(Parser* this)
 {
 	// assumes '{' was already consumed by the caller
 	Stmt stmt = { .kind = StmtKind.BLOCK };
-	stmt.span = { .line = this.previous.line };
+	stmt.span = this.span_from_token(this.previous);
 
 	BlockStmt blockStmt = { };
 	blockStmt.stmts.init(this.outputAllocator, 64);
@@ -258,7 +295,7 @@ fn StmtIdx Parser.block(Parser* this)
 
 fn StmtIdx Parser.statement_or_vardecl_in_block(Parser* this)
 {
-	if (this.check_any_type_token())
+	if (this.check_var_declaration())
 	{
 		return this.var_declaration();
 	}
@@ -276,36 +313,18 @@ fn StmtIdx Parser.statement_or_vardecl_in_block(Parser* this)
 fn DeclIdx Parser.struct_declaration(Parser* this)
 {
 	debug::@log_parse("struct_declaration at %s", this.current.value());
+	Span span = this.span_from_token(this.previous);
 
 	// struct <name> { <fields> }
 	this.consume(TokenType.IDENTIFIER, "Expected struct name after 'struct'");
 	String name = this.previous.value();
 
-	// Find the predeclared struct entry (or create one if missing)
-	DeclIdx declIdx;
-	DeclIdx? found = globals::declaredStructs.get(name);
-	if (catch notFound = found)
-	{
-		// Not predeclared (unexpected), create a fresh one
-		Decl decl = { .kind = DeclKind.STRUCT };
-		decl.structDecl = { };
-		decl.nameIdx = this.push_name_get_idx(name);
-		decl.structDecl.fields.init(this.outputAllocator);
-		declIdx = this.push_decl_get_idx(&decl);
-		globals::declaredStructs.set(name, declIdx);
-	}
-	else
-	{
-		declIdx = found;
-	}
-
-	Decl* decl = &this.outputAst.declarations[declIdx];
-	if (decl.kind != DeclKind.STRUCT)
-	{
-		this.error("Internal error: struct declaration slot already used by a non-struct.");
-		return declIdx;
-	}
+	// Create the declaration now; the analyzer registers all names before resolving types.
+	Decl structDecl = { .kind = DeclKind.STRUCT, .span = span };
+	DeclIdx declIdx = this.push_decl_get_idx(&structDecl);
+	Decl* decl      = &this.outputAst.declarations[declIdx];
 	// Ensure fields list is initialized
+	decl.span = span;
 	decl.nameIdx = this.push_name_get_idx(name);
 	decl.structDecl.fields.init(this.outputAllocator);
 	decl.structDecl.methods.init(this.outputAllocator);
@@ -314,7 +333,7 @@ fn DeclIdx Parser.struct_declaration(Parser* this)
 	int rightBraceExpected = 1;
 	while (rightBraceExpected != 0 && !this.check(TokenType.EOF))
 	{
-		if (this.check_any_type_token())
+		if (this.check_var_declaration())
 		{
 			// Parse field: <type> <name> ;
 			TypeAst fieldType = this.parse_type_ast();
@@ -363,6 +382,7 @@ fn DeclIdx Parser.struct_declaration(Parser* this)
 fn ExprIdx Parser.dot(Parser* this, ExprIdx lhs)
 {
 	debug::@log_parse("dot at %s at %s", this.previous.value(), this.current.value());
+	Span span = this.span_from_token(this.previous);
 
 	String memberName = this.current.value();
 	this.consume(TokenType.IDENTIFIER, "Expect property name after '.'.");
@@ -370,7 +390,7 @@ fn ExprIdx Parser.dot(Parser* this, ExprIdx lhs)
 	NameIdx nameIdx = this.push_name_get_idx(memberName);
 
 	Expr expr = { .kind = ExprKind.MEMBER };
-	expr.span = { .line = this.previous.line };
+	expr.span = span;
 	expr.member = { .base = lhs, .memberIdx = nameIdx };
 	ExprIdx index = this.push_expr_get_idx(&expr);
 	// Method call?
@@ -389,7 +409,7 @@ fn ExprIdx Parser.this_kwrd(Parser* this)
 
 	String memberName = this.current.value();
 	Expr expr         = { .kind = ExprKind.THIS };
-	expr.span = { .line = this.previous.line };
+	expr.span = this.span_from_token(this.previous);
 	ExprIdx index = this.push_expr_get_idx(&expr);
 	return index;
 }
@@ -400,7 +420,7 @@ fn ExprIdx Parser.this_kwrd(Parser* this)
 fn StmtIdx Parser.var_declaration(Parser* this)
 {
 	debug::@log_parse("var_declaration at %s", this.current.value());
-	int line = this.current.line;
+	Span span = this.span_from_token(this.current);
 
 	TypeAst type = this.parse_type_ast();
 	this.consume(TokenType.IDENTIFIER, "Expected variable name");
@@ -415,7 +435,7 @@ fn StmtIdx Parser.var_declaration(Parser* this)
 	this.consume(TokenType.SEMICOLON, "Expected ';' after declaration");
 
 	Stmt stmt = { .kind = StmtKind.DECL };
-	stmt.span = { .line = line };
+	stmt.span = span;
 	stmt.varDecl = { .type = type, .nameIdx = nameIdx, .init = initIdx };
 	return this.push_stmt_get_idx(&stmt);
 }
@@ -423,9 +443,20 @@ fn StmtIdx Parser.var_declaration(Parser* this)
 fn ExprIdx Parser.variable(Parser* this)
 {
 	debug::@log_parse("variable at %s", this.previous.value());
+	NameIdx qualifierIdx = NO_IDX;
+	// Check for '::' in case this name refers to a module function or global
+	if (this.check(TokenType.QUALIFIER))
+	{
+		// Get the module name
+		qualifierIdx = this.push_name_get_idx(this.previous.value());
+		// Consume :: and make sure there's some kind of identifier after
+		this.advance();
+		this.consume(TokenType.IDENTIFIER, "Expected a function or global name after '::'");
+	}
 	NameIdx nameIdx = this.push_name_get_idx(this.previous.value());
-	Expr expr       = { .kind = ExprKind.VAR, .varExpr = nameIdx };
-	expr.span = { .line = this.previous.line };
+	ExprVar varExpr = { .name = nameIdx, .qualifier = qualifierIdx };
+	Expr expr       = { .kind = ExprKind.VAR, .varExpr = varExpr };
+	expr.span = this.span_from_token(this.previous);
 	return this.push_expr_get_idx(&expr);
 }
 
@@ -434,35 +465,20 @@ fn ExprIdx Parser.variable(Parser* this)
 fn DeclIdx Parser.fun_declaration(Parser* this)
 {
 	debug::@log_parse("fun_declaration at %s", this.current.value());
+	Span span = this.span_from_token(this.previous);
 
 	// return type
 	TypeAst ret = this.parse_type_ast(); // consumes it
 
 	// function name
 	this.consume(TokenType.IDENTIFIER, "Expected function name after return type");
-	String fnName = this.previous.value();
-	Span span     = { .line = this.previous.line };
 
-	// must exist from predeclaration
-	DeclIdx? declIdxOpt = globals::declaredFunctions.get(fnName);
-	if (catch notFound = declIdxOpt)
-	{
-		this.error("No function pre-declared with name at %s", fnName);
-		return NO_IDX;
-	}
-
-	DeclIdx declIdx = declIdxOpt;
+	// Record the signature and body; forward names are resolved during analysis.
+	Decl functionDecl = { .kind = DeclKind.FUNCTION, .span = span };
+	functionDecl.nameIdx = this.push_name_get_idx(this.previous.value());
+	functionDecl.fnDecl.returnType = ret;
+	DeclIdx declIdx = this.push_decl_get_idx(&functionDecl);
 	Decl* decl      = &this.outputAst.declarations[declIdx];
-	decl.span = span;
-	// sanity
-	if (decl.kind != DeclKind.FUNCTION)
-	{
-		this.error("Internal error: predecl for at %s isn't a function decl", fnName);
-		return NO_IDX;
-	}
-
-	// fill missing pieces
-	decl.fnDecl.returnType = ret;
 
 	// parse params + body
 	this.consume(TokenType.LEFT_PAREN, "Expected '(' after function name");
@@ -503,6 +519,7 @@ fn void Parser.fill_fun_params(Parser* this, List{ParamAst}* params)
 fn ParamAst Parser.fun_param(Parser* this)
 {
 	ParamAst param = { };
+	param.span = this.span_from_token(this.current);
 	param.passMode = ParamPassMode.VALUE;
 	if (this.match(TokenType.IN))
 	{
@@ -519,7 +536,6 @@ fn ParamAst Parser.fun_param(Parser* this)
 	NameIdx nameIdx = this.push_name_get_idx(this.previous.value());
 	param.type = type;
 	param.nameIdx = nameIdx;
-	param.span = { .line = this.previous.line };
 
 	return param;
 }
@@ -527,15 +543,8 @@ fn ParamAst Parser.fun_param(Parser* this)
 
 fn TypeAst Parser.parse_type_ast(Parser* this)
 {
-	// expects current token is some type token
-	if (!this.match_any_type_token())
-	{
-		this.error("Expected type");
-		return { .tokenType = TokenType.NULL, .nameIdx = 0, .arraySize = common::NO_LENGTH };
-	}
-	// match_any_type_token advanced, so `previous` is the type token
-	NameIdx typeNameIdx     = this.push_name_get_idx(this.previous.value());
-	TokenType typeTokenType = this.previous.tokenType;
+	TypeAst type = this.parse_base_type_ast();
+	if (this.hadError) return type;
 
 	// All of the following block handles arrays
 	// array types have a secondary suffix ("[]")
@@ -581,29 +590,52 @@ fn TypeAst Parser.parse_type_ast(Parser* this)
 			this.consume(TokenType.CLOSE_BRACKET, "']' is required after size");
 		}
 	}
-	return { .tokenType = typeTokenType, .nameIdx = typeNameIdx, .arrayStorage = arrayStorage, .arraySize = arraySize };
+	type.arrayStorage = arrayStorage;
+	type.arraySize = arraySize;
+	return type;
 }
 
 
 fn TypeAst Parser.parse_base_type_ast(Parser* this)
 {
-	// expects current token is some type token
-	if (!this.match_any_type_token())
+	// Built-ins and named types share the same suffix handling; names resolve during analysis.
+	TypeAst type = { .qualifier = NO_IDX, .span = this.span_from_token(this.current), .arraySize = common::NO_LENGTH };
+	if (this.match(TokenType.IDENTIFIER))
 	{
-		this.error("Expected base type");
-		return { .tokenType = TokenType.NULL, .nameIdx = 0, .arraySize = common::NO_LENGTH };
+		String name = this.previous.value();
+		if (this.match(TokenType.QUALIFIER))
+		{
+			type.qualifier = this.push_name_get_idx(name);
+			this.consume(TokenType.IDENTIFIER, "Expected type name after '::'");
+			name = this.previous.value();
+		}
+		type.tokenType = TokenType.IDENTIFIER;
+		// The lexer accepts attached struct reference/pointer suffixes as part of the identifier.
+		if (name.ends_with("&") || name.ends_with("*"))
+		{
+			type.referenceStorage = name.ends_with("&") ? StorageKind.REF_GC : StorageKind.REF_NOGC;
+			name = name[..name.len - 2];
+		}
+		type.nameIdx = this.push_name_get_idx(name);
 	}
-	// match_any_type_token advanced, so `previous` is the type token
-	NameIdx typeNameIdx     = this.push_name_get_idx(this.previous.value());
-	TokenType typeTokenType = this.previous.tokenType;
-	return { .tokenType = typeTokenType, .nameIdx = typeNameIdx, .arrayStorage = StorageKind.NONE, .arraySize = common::NO_LENGTH };
+	else if (this.current.is_builtin_type() || this.current.is_builtin_ref_like() || this.current.is_builtin_ptr())
+	{
+		this.advance();
+		type.tokenType = this.previous.tokenType;
+		type.nameIdx = this.push_name_get_idx(this.previous.value());
+	}
+	else
+	{
+		this.error_at(this.current, "Expected type");
+	}
+	return type;
 }
 
 
 fn ExprIdx Parser.call(Parser* this, ExprIdx lhs)
 {
 	Expr expr = { .kind = ExprKind.CALL };
-	expr.span = { .line = this.previous.line };
+	expr.span = this.span_from_token(this.previous);
 	expr.call = { .callee = lhs, .memberCaller = NO_IDX };
 	if (lhs < this.outputAst.expressions.len())
 	{
@@ -668,7 +700,7 @@ fn ExprIdx Parser.expression(Parser* this)
 fn ExprIdx Parser.new_expr(Parser* this)
 {
 	debug::@log_parse("new_expr at %s", this.previous.value());
-	int line           = this.previous.line;
+	Span span          = this.span_from_token(this.previous);
 	TypeAst targetType = this.parse_base_type_ast();
 	// Handling for heap arrays (int[LEN]& or int[LEN]*)
 	if (this.match(TokenType.OPEN_BRACKET))
@@ -694,7 +726,7 @@ fn ExprIdx Parser.new_expr(Parser* this)
 		}
 
 		Expr expr = { .kind = ExprKind.NEW };
-		expr.span = { .line = line };
+		expr.span = span;
 		expr.new = {
 			.type = targetType,
 			.init = NO_IDX,
@@ -704,7 +736,7 @@ fn ExprIdx Parser.new_expr(Parser* this)
 	}
 	// Standard new expression for structs or heap built-ins
 	Expr expr = { .kind = ExprKind.NEW };
-	expr.span = { .line = this.previous.line };
+	expr.span = span;
 	expr.new = { .type = targetType, .arraySize = NO_IDX };
 	debug::@log_parse("%s, target type: %s", this.current.value(), targetType.arrayStorage);
 	this.consume(TokenType.LEFT_BRACE, "Expecting '{' when declaring a new ref type");
@@ -717,20 +749,22 @@ fn ExprIdx Parser.new_expr(Parser* this)
 
 fn ExprIdx Parser.as(Parser* this, ExprIdx lhs)
 {
+	Span span          = this.span_from_token(this.previous);
 	// Parse a type on the RHS of `as` (e.g., "k as float")
 	TypeAst targetType = this.parse_type_ast();
 
 	Expr expr = { .kind = ExprKind.CAST };
 	expr.cast = { .value = lhs, .targetType = targetType };
-	expr.span = { .line = this.previous.line };
+	expr.span = span;
 	return this.push_expr_get_idx(&expr);
 }
 
 fn ExprIdx Parser.and(Parser* this, ExprIdx lhs)
 {
+	Span span   = this.span_from_token(this.previous);
 	ExprIdx rhs = this.parse_precedence(Precedence.AND);
 	Expr expr   = { .kind = ExprKind.BINARY };
-	expr.span = { .line = this.previous.line };
+	expr.span = span;
 	expr.binary = { .op = BinOp.AND, .lhs = lhs, .rhs = rhs };
 	ExprIdx index = this.push_expr_get_idx(&expr);
 	return index;
@@ -739,9 +773,10 @@ fn ExprIdx Parser.and(Parser* this, ExprIdx lhs)
 fn ExprIdx Parser.or(Parser* this, ExprIdx lhs)
 {
 	// left operand (bool) is on top
+	Span span   = this.span_from_token(this.previous);
 	ExprIdx rhs = this.parse_precedence(Precedence.OR);
 	Expr expr   = { .kind = ExprKind.BINARY };
-	expr.span = { .line = this.previous.line };
+	expr.span = span;
 	expr.binary = { .op = BinOp.OR, .lhs = lhs, .rhs = rhs };
 	ExprIdx index = this.push_expr_get_idx(&expr);
 	return index;
@@ -757,12 +792,13 @@ fn ExprIdx Parser.grouping(Parser* this)
 fn ExprIdx Parser.indexing(Parser* this, ExprIdx lhs)
 {
 	debug::@log_parse("indexer at %s", this.previous.value());
+	Span span     = this.span_from_token(this.previous);
 	// Parse the index we're reading, then consume the closing bracket
 	ExprIdx index = this.expression();
 	Expr expr     = { .kind = ExprKind.INDEXER };
 	this.consume(TokenType.CLOSE_BRACKET, "Expected ']' after index value");
 	expr.indexer = { .base = lhs, .index = index };
-	expr.span = { .line = this.previous.line };
+	expr.span = span;
 	return this.push_expr_get_idx(&expr);
 }
 
@@ -797,9 +833,9 @@ fn ExprIdx Parser.number(Parser* this)
 			}
 			expr = { .kind = ExprKind.DOUBLE, .doubleLiteral = dval };
 		default:
-			this.error("Unknown type at %s", this.previous.value());
+			this.error("Unknown numeric type at %s", this.previous.value());
 	}
-	expr.span = { .line = this.previous.line };
+	expr.span = this.span_from_token(this.previous);
 	return this.push_expr_get_idx(&expr);
 }
 
@@ -807,14 +843,31 @@ fn ExprIdx Parser.string(Parser* this)
 {
 	String source   = this.previous.value();
 	NameIdx nameIdx = this.push_name_get_idx(source);
-	Expr expr       = { .kind = ExprKind.STRING_LITERAL, .stringLiteral = nameIdx };
+	Span exprSpan   = this.span_from_token(this.previous);
+	Expr expr       = { .kind = ExprKind.STRING_LITERAL, .stringLiteral = nameIdx, .span = exprSpan };
 	ExprIdx exprIdx = this.push_expr_get_idx(&expr);
 	return exprIdx;
 }
 
+fn ExprIdx Parser.rune(Parser* this)
+{
+	// Read a rune, the size in bytes will be stored in "bytes".
+	sz bytes     = 4;
+	Char32? rune = conv::utf8_to_char32(this.previous.value(), &bytes);
+	if (catch notParsable = rune)
+	{
+		this.error("%s is not an valid rune", this.previous.value());
+		return NO_IDX;
+	}
+	Expr expr = { .kind = ExprKind.RUNE, .runeLiteral = rune };
+
+	expr.span = this.span_from_token(this.previous);
+	return this.push_expr_get_idx(&expr);
+}
+
 fn ExprIdx Parser.unary(Parser* this)
 {
-	int operatorLine    = this.previous.line;
+	Span span           = this.span_from_token(this.previous);
 	TokenType opTokType = this.previous.tokenType;
 
 	ExprIdx rhsIdx = this.parse_precedence(Precedence.UNARY);
@@ -827,7 +880,7 @@ fn ExprIdx Parser.unary(Parser* this)
 		default: this.error("Unsupported operator");
 	}
 	Expr expr = { .kind = ExprKind.UNARY };
-	expr.span = { .line = operatorLine };
+	expr.span = span;
 	expr.unary = { .op = opType, .rhs = rhsIdx };
 	return this.push_expr_get_idx(&expr);
 }
@@ -835,6 +888,7 @@ fn ExprIdx Parser.unary(Parser* this)
 
 fn ExprIdx Parser.binary(Parser* this, ExprIdx lhs)
 {
+	Span span              = this.span_from_token(this.previous);
 	TokenType operatorType = this.previous.tokenType;
 	ParseRule* rule        = get_rule(operatorType);
 	ExprIdx rhs            = this.parse_precedence((Precedence)(rule.precedence.ordinal + 1));
@@ -856,7 +910,7 @@ fn ExprIdx Parser.binary(Parser* this, ExprIdx lhs)
 		default: unreachable();
 	}
 	Expr expr = { .kind = ExprKind.BINARY };
-	expr.span = { .line = this.previous.line };
+	expr.span = span;
 	expr.binary = { .op = op, .lhs = lhs, .rhs = rhs };
 	ExprIdx index = this.push_expr_get_idx(&expr);
 	return index;
@@ -865,21 +919,21 @@ fn ExprIdx Parser.binary(Parser* this, ExprIdx lhs)
 fn ExprIdx Parser.literal_true(Parser* this)
 {
 	Expr expr = { .kind = ExprKind.BOOL, .boolLiteral = true };
-	expr.span.line = this.previous.line;
+	expr.span = this.span_from_token(this.previous);
 	return this.push_expr_get_idx(&expr);
 }
 
 fn ExprIdx Parser.literal_false(Parser* this)
 {
 	Expr expr = { .kind = ExprKind.BOOL, .boolLiteral = false };
-	expr.span.line = this.previous.line;
+	expr.span = this.span_from_token(this.previous);
 	return this.push_expr_get_idx(&expr);
 }
 
 fn ExprIdx Parser.literal_null(Parser* this)
 {
 	Expr expr = { .kind = ExprKind.NULL };
-	expr.span.line = this.previous.line;
+	expr.span = this.span_from_token(this.previous);
 	return this.push_expr_get_idx(&expr);
 }
 

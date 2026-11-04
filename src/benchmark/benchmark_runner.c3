@@ -5,62 +5,62 @@ import std::core::env;
 
 fn void b_allocation() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_allocation.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_allocation.ratc")!!;
 }
 
 fn void b_array_heap() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_array_heap.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_array_heap.ratc")!!;
 }
 
 fn void b_array_inline() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_array_inline.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_array_inline.ratc")!!;
 }
 
 fn void b_borrow_parameters() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_borrow_parameters.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_borrow_parameters.ratc")!!;
 }
 
 fn void b_branching() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_branching.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_branching.ratc")!!;
 }
 
 fn void b_floating_point() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_floating_point.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_floating_point.ratc")!!;
 }
 
 fn void b_function_calls() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_function_calls.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_function_calls.ratc")!!;
 }
 
 fn void b_heat_diffusion() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_heat_diffusion.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_heat_diffusion.ratc")!!;
 }
 
 fn void b_integer_math() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_integer_math.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_integer_math.ratc")!!;
 }
 
 fn void b_struct_fields() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_struct_fields.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_struct_fields.ratc")!!;
 }
 
 fn void b_struct_references() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_struct_references.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_struct_references.ratc")!!;
 }
 
 fn void b_long_file() @benchmark
 {
-	compile_file("./src/benchmark/compilation_benchmarks/b_long_file.ratc")!!;
+	compile_program("./src/benchmark/compilation_benchmarks/b_long_file.ratc")!!;
 }
 
 
@@ -82,10 +82,10 @@ fn void setup_benchmarks() @init @feat(BENCHMARKING)
 }
 
 // Measures source loading, compilation, and cleanup; the VM is never run.
-fn void? compile_file(String filename)
+fn void? compile_program(String filename)
 {
 	defer main::cleanup();
-	main::CompilationResult result = main::compile_file(filename, true);
+	main::CompilationResult result = main::compile_program(filename, true);
 	switch (result.outcome)
 	{
 		case main::CompilationOutcome.NO_ERROR: break;

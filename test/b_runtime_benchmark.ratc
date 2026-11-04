@@ -1,3 +1,4 @@
+module main;
 // Runtime benchmark: 10,000 diffusion steps on a 32x32 grid.
 // Keep dimensions, step count, and arithmetic identical to ../test2.py.
 // Two buffers preserve the previous step while computing the next one.

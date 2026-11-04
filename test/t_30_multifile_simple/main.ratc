@@ -1,0 +1,11 @@
+module main;
+use secondary;
+
+// Imported function, global and type names are visible in this file.
+fn bool program() {
+    Counter counter;
+    counter.value = start;
+    echo add(counter.value, 2);
+    echo qualifiedCall();
+    return false;
+}

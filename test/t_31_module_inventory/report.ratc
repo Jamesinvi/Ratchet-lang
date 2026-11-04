@@ -1,0 +1,6 @@
+module main;
+
+// Imports belong to individual files, so this signature uses qualification.
+fn int totalQuantity(inventory::Item[2] items) {
+    return items[0].quantity + items[1].quantity;
+}

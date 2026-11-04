@@ -43,19 +43,33 @@ fn bool Parser.check(Parser* this, TokenType tokenType)
 	return this.current.matches_type(tokenType);
 }
 
-fn bool Parser.match_any_type_token(Parser* this)
+fn bool Parser.check_var_declaration(Parser* this)
 {
-	if (this.check_any_type_token())
+	// Recognize a type followed by a variable name without resolving the type.
+	Token* token = this.current;
+	if (token.is_builtin_type() || token.is_builtin_ref_like() || token.is_builtin_ptr()) return true;
+	if (token.tokenType != TokenType.IDENTIFIER) return false;
+	token++;
+	if (token.tokenType == TokenType.QUALIFIER)
 	{
-		this.advance();
-		return true;
+		token++;
+		if (token.tokenType != TokenType.IDENTIFIER) return false;
+		token++;
 	}
-	return false;
-}
-
-fn bool Parser.check_any_type_token(Parser* this) @inline
-{
-	return this.current.is_any_type();
+	if (token.tokenType == TokenType.OPEN_BRACKET)
+	{
+		token++;
+		bool heapArray = token.tokenType == TokenType.CLOSE_BRACKET;
+		if (!heapArray && token.tokenType == TokenType.INTEGER) token++;
+		if (token.tokenType != TokenType.CLOSE_BRACKET) return false;
+		token++;
+		if (heapArray)
+		{
+			if (token.tokenType != TokenType.AMPERSAND && token.tokenType != TokenType.STAR) return false;
+			token++;
+		}
+	}
+	return token.tokenType == TokenType.IDENTIFIER;
 }
 
 // ---------- Errors / Debug ----------
@@ -83,7 +97,20 @@ fn void Parser.error_at(Parser* this, Token* token, String msg, args...)
 {
 	if (this.panicMode) return;
 
-	log::errlog("[line %d] Error", token.line);
+	@pool()
+	{
+		String fileName;
+		String? fileNameExtracted = token.fileName.text().file_tbasename();
+		if (catch err = fileNameExtracted)
+		{
+			fileName = token.fileName.text();
+		}
+		else
+		{
+			fileName = fileNameExtracted;
+		}
+		log::errlog("['%s', line %d] Error", fileName, token.line);
+	};
 	this.hadError = true;
 	this.panicMode = true;
 
@@ -131,80 +158,6 @@ fn ushort Parser.ensure_constant(Parser* this, int constantIndex)
 	return (ushort)constantIndex;
 }
 
-// ---------- Predeclaration for functions / structs / natives ----------
-
-fn void Parser.predeclare_structs(Parser* this)
-{
-	assert(globals::declaredStructs.is_initialized());
-	assert(globals::declaredStructs.table.len > 0);
-
-	// Look for patterns: struct <name>
-	for (sz i = 0; i < this.input.len() - 2; i++)
-	{
-		Token* t = &this.input[i];
-		if (t.tokenType == TokenType.STRUCT_T)
-		{
-			int scopeCloseExpected = 1;
-			Token* nameTok         = &this.input[i + 1];
-			// We push a temporary declaration that will have to be filled in later
-			Decl decl              = { .kind = DeclKind.STRUCT };
-			decl.structDecl = { };
-			NameIdx nameIdx = this.push_name_get_idx(nameTok.value());
-			decl.nameIdx = nameIdx;
-			DeclIdx declIdx = this.push_decl_get_idx(&decl);
-
-			// Also register ref/pointer spellings so type checks succeed on tokens like "vec3*" / "vec3&".
-			String starName = nameTok.value().concat(this.outputAllocator, "*");
-			String ampName  = nameTok.value().concat(this.outputAllocator, "&");
-
-			debug::@log_parse("pre-declaring struct with names '%s' %s, and %s", nameTok.value(), starName, ampName);
-			globals::declaredStructs.set(nameTok.value(), declIdx);
-			globals::declaredStructs.set(starName, declIdx);
-			globals::declaredStructs.set(ampName, declIdx);
-		}
-	}
-}
-
-fn void Parser.predeclare_functions(Parser* this)
-{
-	// Look for patterns: fn <type> <identifier>. <type> can include arrays.
-	for (sz i = 0; i < this.input.len() - 2; i++)
-	{
-		Token* t = &this.input[i];
-		if (t.tokenType == TokenType.FN)
-		{
-			// Store the current and previous pointers
-			Token* savedCurrent  = this.current;
-			Token* savedPrevious = this.previous;
-			// Advance
-			this.current = &this.input[i + 1];
-			this.previous = t;
-			// Parse the type
-			TypeAst returnTypeAst = this.parse_type_ast();
-			Token* nameTok        = this.current;
-			// Restore
-			this.current = savedCurrent;
-			this.previous = savedPrevious;
-			if (this.hadError) return;
-
-			if (nameTok.tokenType != TokenType.IDENTIFIER)
-			{
-				this.error_at(nameTok, "Expected function name after return type");
-				return;
-			}
-			// We push a temporary declaration that will have to be filled in later
-			Decl decl = { .kind = DeclKind.FUNCTION };
-			decl.fnDecl = { };
-			NameIdx nameIdx = this.push_name_get_idx(nameTok.value());
-			decl.fnDecl.returnType = returnTypeAst;
-			decl.nameIdx = nameIdx;
-			debug::@log_parse("pre-declaring function '%s' with return type {%s} (at index %s)", nameTok.value(), this.outputAst.names[returnTypeAst.nameIdx].text(), nameIdx);
-			DeclIdx declIdx = this.push_decl_get_idx(&decl);
-			globals::declaredFunctions.set(nameTok.value(), declIdx);
-		}
-	}
-}
-
 fn ExprIdx Parser.push_expr_get_idx(Parser* this, Expr* expr)
 {
 	ExprIdx index = (ExprIdx)this.outputAst.expressions.len();
@@ -233,5 +186,21 @@ fn StmtIdx Parser.push_stmt_get_idx(Parser* this, Stmt* stmt)
 	StmtIdx idx = (StmtIdx)this.outputAst.statements.len();
 	this.outputAst.statements.push(*stmt);
 	return idx;
+}
+
+fn Span Parser.span_from_token(Parser* this, Token* token)
+{
+	return { .moduleId = this.currentModuleId, .fileName = token.fileName, .line = token.line };
+}
+
+fn ModuleID Parser.get_module_id_from_name(Parser* this, Token* nameToken)
+{
+	ModuleID? moduleId = this.ctx.moduleNamesToIds.get(nameToken.value());
+	if (catch notFound = moduleId)
+	{
+		this.error_at(nameToken, "Unknown module '%s'", nameToken.value());
+		return 0;
+	}
+	return moduleId;
 }
 

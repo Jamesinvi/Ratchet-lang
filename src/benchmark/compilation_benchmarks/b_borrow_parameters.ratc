@@ -1,3 +1,4 @@
+module main;
 // Compilation benchmark: borrowed structs, arrays and fields, plus forwarding calls.
 // Work is in the source structure; runtime loops stay small.
 

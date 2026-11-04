@@ -404,6 +404,7 @@ fn TypeInfo BCGenerator.get_type_from_operand(BCGenerator* this, MirOperand* ope
 				return type;
 			}
 		case MirOperandKind.IMM_INT: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.INT, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
+		case MirOperandKind.IMM_RUNE: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.RUNE, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
 		case MirOperandKind.IMM_FLOAT: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.FLOAT, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
 		case MirOperandKind.IMM_DOUBLE: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.DOUBLE, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
 		case MirOperandKind.IMM_BOOL: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.BOOL, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
@@ -430,6 +431,7 @@ fn BCOpCode select_mov_op_code(TypeInfo typeInfo, ushort* byteCount)
 	switch (typeInfo.type)
 	{
 		case ValueType.INT: return BCOpCode.MOVI;
+		case ValueType.RUNE: return BCOpCode.MOVR;
 		case ValueType.FLOAT: return BCOpCode.MOVF;
 		case ValueType.DOUBLE: return BCOpCode.MOVD;
 		case ValueType.BOOL: return BCOpCode.MOVB;
@@ -610,6 +612,7 @@ fn BCOpCode select_echo_op_code(TypeInfo typeInfo)
 	switch (typeInfo.type)
 	{
 		case ValueType.INT: return BCOpCode.ECHOI;
+		case ValueType.RUNE: return BCOpCode.ECHOR;
 		case ValueType.FLOAT: return BCOpCode.ECHOF;
 		case ValueType.DOUBLE: return BCOpCode.ECHOD;
 		case ValueType.BOOL: return BCOpCode.ECHOB;
@@ -625,41 +628,32 @@ fn BCCastKind select_cast_kind(TypeInfo src, TypeInfo target)
 	switch (src.type)
 	{
 		case ValueType.INT:
-
+			switch (target.type)
 			{
-				switch (target.type)
-				{
-					case ValueType.INT: return BCCastKind.IDENTITY;
-					case ValueType.FLOAT: return BCCastKind.INT_TO_FLOAT;
-					case ValueType.DOUBLE: return BCCastKind.INT_TO_DOUBLE;
-					default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
-				}
-				unreachable();
+				case ValueType.INT: return BCCastKind.IDENTITY;
+				case ValueType.FLOAT: return BCCastKind.INT_TO_FLOAT;
+				case ValueType.DOUBLE: return BCCastKind.INT_TO_DOUBLE;
+				default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
 			}
+			unreachable();
 		case ValueType.FLOAT:
-
+			switch (target.type)
 			{
-				switch (target.type)
-				{
-					case ValueType.INT: return BCCastKind.FLOAT_TO_INT;
-					case ValueType.FLOAT: return BCCastKind.IDENTITY;
-					case ValueType.DOUBLE: return BCCastKind.FLOAT_TO_DOUBLE;
-					default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
-				}
-				unreachable();
+				case ValueType.INT: return BCCastKind.FLOAT_TO_INT;
+				case ValueType.FLOAT: return BCCastKind.IDENTITY;
+				case ValueType.DOUBLE: return BCCastKind.FLOAT_TO_DOUBLE;
+				default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
 			}
+			unreachable();
 		case ValueType.DOUBLE:
-
+			switch (target.type)
 			{
-				switch (target.type)
-				{
-					case ValueType.INT: return BCCastKind.DOUBLE_TO_INT;
-					case ValueType.FLOAT: return BCCastKind.DOUBLE_TO_FLOAT;
-					case ValueType.DOUBLE: return BCCastKind.IDENTITY;
-					default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
-				}
-				unreachable();
+				case ValueType.INT: return BCCastKind.DOUBLE_TO_INT;
+				case ValueType.FLOAT: return BCCastKind.DOUBLE_TO_FLOAT;
+				case ValueType.DOUBLE: return BCCastKind.IDENTITY;
+				default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
 			}
+			unreachable();
 
 		default:
 			log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);

@@ -1,3 +1,4 @@
+module main;
 // Compilation benchmark: float/double expressions, casts, and typed comparisons.
 // Work is in the source structure; runtime loops stay small.
 

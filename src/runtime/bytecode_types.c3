@@ -41,6 +41,7 @@ enum BCOpCode : char (String asStr)
 	DIVF            { "div_____f" },
 	DIVD            { "div_____d" },
 	MOVI            { "mov_____i" },
+	MOVR            { "mov_____r" },
 	MOVF            { "mov_____f" },
 	MOVD            { "mov_____d" },
 	MOVB            { "mov_____b" },
@@ -54,6 +55,7 @@ enum BCOpCode : char (String asStr)
 	MOV_BYTES       { "mov_bytes" },
 	ZERO_BYTES      { "zerobytes" },
 	CONSTI          { "const___i" },
+	CONSTR          { "const___r" },
 	CONSTF          { "const___f" },
 	CONSTD          { "const___d" },
 	CONSTB          { "const___b" },
@@ -88,6 +90,7 @@ enum BCOpCode : char (String asStr)
 	CALL_NATIVE     { "call__nat" },
 	RETURN          { "return___" },
 	ECHOI           { "echo____i" },
+	ECHOR           { "echo____r" },
 	ECHOF           { "echo____f" },
 	ECHOD           { "echo____d" },
 	ECHOB           { "echo____b" },
@@ -159,6 +162,7 @@ enum BCOperandKind : char (String asStr)
 	REGISTER   { "reg" },
 	PLACE      { "place" },
 	IMM_INT    { "imm_i" },
+	IMM_RUNE   { "imm_r" },
 	IMM_FLOAT  { "imm_f" },
 	IMM_DOUBLE { "imm_d" },
 	IMM_BOOL   { "imm_b" },
@@ -176,6 +180,7 @@ struct BCInstruction
 	union
 	{
 		int immInt;
+		uint immRune;
 		float immFloat;
 		double immDouble;
 		bool immBool;
@@ -396,6 +401,7 @@ fn void BCProgram.print_immediate(BCProgram* this, BCInstruction inst)
 {
 	switch (inst.immKind)
 	{
+		case BCOperandKind.IMM_RUNE: log::log("%c", inst.immRune);
 		case BCOperandKind.IMM_INT: log::log("%s", inst.immInt);
 		case BCOperandKind.IMM_FLOAT: log::log("%s", inst.immFloat);
 		case BCOperandKind.IMM_DOUBLE: log::log("%s", inst.immDouble);

@@ -1,3 +1,4 @@
+module main;
 // A deterministic settlement simulation, not declaration-count filler.
 // All subsystems run for four days and contribute to checked checkpoints.
 // State is bounded: terrain 0..12, water 0..80, people 0..40, roads 0..3.

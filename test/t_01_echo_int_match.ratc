@@ -1,3 +1,4 @@
+module main;
 fn bool program() {
     echo(1 + 2 * 3);
     return false;

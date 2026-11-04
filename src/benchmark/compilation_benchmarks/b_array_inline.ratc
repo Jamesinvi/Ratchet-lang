@@ -1,3 +1,4 @@
+module main;
 // Compilation benchmark: inline array types, chained projections, indexed reads/writes, and copies.
 // Work is in the source structure; runtime loops stay small.
 

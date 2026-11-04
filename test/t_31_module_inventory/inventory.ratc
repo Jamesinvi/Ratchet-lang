@@ -1,0 +1,20 @@
+module inventory;
+
+int created;
+
+struct Item {
+    int price;
+    int quantity;
+
+    method int cost() {
+        return this.price * this.quantity;
+    }
+}
+
+fn Item makeItem(int price, int quantity) {
+    Item item;
+    item.price = price;
+    item.quantity = quantity;
+    created = created + 1;
+    return item;
+}

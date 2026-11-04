@@ -1,3 +1,4 @@
+module main;
 fn bool program() {
     int[]& values = new int[3]&;
     values[3] = 42;

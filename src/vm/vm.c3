@@ -137,6 +137,7 @@ fn RunResult Vm.execute_program(Vm* vm)
 			case BCOpCode.CAST: vm.cast_op(inst);
 			// Const
 			case BCOpCode.CONSTI: vm.const_op(inst, int);
+			case BCOpCode.CONSTR: vm.const_op(inst, uint);
 			case BCOpCode.CONSTF: vm.const_op(inst, float);
 			case BCOpCode.CONSTD: vm.const_op(inst, double);
 			case BCOpCode.CONSTB: vm.const_op(inst, bool);
@@ -171,6 +172,7 @@ fn RunResult Vm.execute_program(Vm* vm)
 			case BCOpCode.OR: vm.cmp_op(inst, bool, VmCmpOp.OR);
 			// Mov
 			case BCOpCode.MOVI: vm.mov_op(inst, int);
+			case BCOpCode.MOVR: vm.mov_op(inst, uint);
 			case BCOpCode.MOVF: vm.mov_op(inst, float);
 			case BCOpCode.MOVD: vm.mov_op(inst, double);
 			case BCOpCode.MOVB: vm.mov_op(inst, bool);
@@ -217,6 +219,9 @@ fn RunResult Vm.execute_program(Vm* vm)
 			case BCOpCode.ECHOB: vm.echo(inst, bool);
 			case BCOpCode.ECHO_REF: vm.echo(inst, uptr);
 			case BCOpCode.ECHOS: vm.echo_string(inst);
+			case BCOpCode.ECHOR:
+				Char32* val = (Char32*)&vm.stack[vm.frame.base + inst.leftOffset];
+				io::fprintfn(vm.output, "%c", *val);
 
 			// Allocation
 			case BCOpCode.ALLOC_GC: vm.alloc_gc(inst);
@@ -356,6 +361,7 @@ macro Vm.const_op(Vm* vm, BCInstruction* inst, $Type)
 	// c3fmt off
 	$switch $Type:
 		$case int: 			field = inst.immInt;
+		$case uint: 		field = inst.immRune;
 		$case float: 		field = inst.immFloat;
 		$case double: 		field = inst.immDouble;
 		$case bool: 		field = inst.immBool;

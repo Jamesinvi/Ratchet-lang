@@ -6,7 +6,7 @@ import globals;
 
 fn int ratchet_compile_file(ZString path) @export("ratchet_compile_file")
 {
-	main::CompilationResult result = main::compile_file(path.str_view());
+	main::CompilationResult result = main::compile_program(path.str_view());
 	return (int)result.outcome;
 }
 

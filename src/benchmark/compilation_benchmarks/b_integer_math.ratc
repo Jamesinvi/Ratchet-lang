@@ -1,3 +1,4 @@
+module main;
 // Compilation benchmark: nested integer expressions, precedence, and local bindings.
 // Work is in the source structure; runtime loops stay small.
 

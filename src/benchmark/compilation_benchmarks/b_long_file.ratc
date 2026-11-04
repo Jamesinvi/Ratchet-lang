@@ -1,3 +1,4 @@
+module main;
 // Mixed compilation benchmark: order processing, inventory, and reconciliation.
 // Source size and the connected call graph are the workload; runtime loops stay small.
 // The benchmark runner compiles this file without running program().

@@ -1,0 +1,8 @@
+module stats;
+
+// These names are distinct from the inventory declarations.
+int created = 100;
+
+struct Item {
+    int total;
+}

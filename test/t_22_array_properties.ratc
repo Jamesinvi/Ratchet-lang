@@ -1,3 +1,4 @@
+module main;
 struct Holder {
     int padding;
     int[4] inlineValues;

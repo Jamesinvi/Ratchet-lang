@@ -215,74 +215,60 @@ fn void BCGenerator.store_value(BCGenerator* this, MirInstruction* mirInstructio
 	switch (val.kind)
 	{
 		case MirOperandKind.REGISTER:
-
-			{
-				ushort bytesToMove = 0;
-				BCOpCode opCode    = select_mov_op_code(mirInstruction.type, &bytesToMove);
-				short srcOffset    = this.mirRegToOffset[val.regId];
-				instruction.destOffset = destOffset;
-				instruction.leftOffset = srcOffset;
-				instruction.rightOffset = runtime::NO_OFFSET;
-				instruction.opCode = opCode;
-				instruction.byteCount = bytesToMove;
-				instruction.immKind = opCode == BCOpCode.MOV_BYTES ? BCOperandKind.SIZE : BCOperandKind.INVALID;
-			}
+			ushort bytesToMove = 0;
+			BCOpCode opCode = select_mov_op_code(mirInstruction.type, &bytesToMove);
+			short srcOffset = this.mirRegToOffset[val.regId];
+			instruction.destOffset = destOffset;
+			instruction.leftOffset = srcOffset;
+			instruction.rightOffset = runtime::NO_OFFSET;
+			instruction.opCode = opCode;
+			instruction.byteCount = bytesToMove;
+			instruction.immKind = opCode == BCOpCode.MOV_BYTES ? BCOperandKind.SIZE : BCOperandKind.INVALID;
 		case MirOperandKind.IMM_INT:
-
-			{
-				instruction.destOffset = destOffset;
-				instruction.leftOffset = runtime::NO_OFFSET;
-				instruction.rightOffset = runtime::NO_OFFSET;
-				instruction.immInt = val.immInt;
-				instruction.opCode = BCOpCode.CONSTI;
-				instruction.immKind = BCOperandKind.IMM_INT;
-			}
+			instruction.destOffset = destOffset;
+			instruction.leftOffset = runtime::NO_OFFSET;
+			instruction.rightOffset = runtime::NO_OFFSET;
+			instruction.immInt = val.immInt;
+			instruction.opCode = BCOpCode.CONSTI;
+			instruction.immKind = BCOperandKind.IMM_INT;
+		case MirOperandKind.IMM_RUNE:
+			instruction.destOffset = destOffset;
+			instruction.leftOffset = runtime::NO_OFFSET;
+			instruction.rightOffset = runtime::NO_OFFSET;
+			instruction.immRune = val.immRune;
+			instruction.opCode = BCOpCode.CONSTR;
+			instruction.immKind = BCOperandKind.IMM_RUNE;
 		case MirOperandKind.IMM_FLOAT:
-
-			{
-				instruction.destOffset = destOffset;
-				instruction.leftOffset = runtime::NO_OFFSET;
-				instruction.rightOffset = runtime::NO_OFFSET;
-				instruction.immFloat = val.immFloat;
-				instruction.opCode = BCOpCode.CONSTF;
-				instruction.immKind = BCOperandKind.IMM_FLOAT;
-			}
+			instruction.destOffset = destOffset;
+			instruction.leftOffset = runtime::NO_OFFSET;
+			instruction.rightOffset = runtime::NO_OFFSET;
+			instruction.immFloat = val.immFloat;
+			instruction.opCode = BCOpCode.CONSTF;
+			instruction.immKind = BCOperandKind.IMM_FLOAT;
 		case MirOperandKind.IMM_DOUBLE:
-
-			{
-				instruction.destOffset = destOffset;
-				instruction.leftOffset = runtime::NO_OFFSET;
-				instruction.rightOffset = runtime::NO_OFFSET;
-				instruction.immDouble = val.immDouble;
-				instruction.opCode = BCOpCode.CONSTD;
-				instruction.immKind = BCOperandKind.IMM_DOUBLE;
-			}
+			instruction.destOffset = destOffset;
+			instruction.leftOffset = runtime::NO_OFFSET;
+			instruction.rightOffset = runtime::NO_OFFSET;
+			instruction.immDouble = val.immDouble;
+			instruction.opCode = BCOpCode.CONSTD;
+			instruction.immKind = BCOperandKind.IMM_DOUBLE;
 		case MirOperandKind.IMM_BOOL:
-
-			{
-				instruction.destOffset = destOffset;
-				instruction.leftOffset = runtime::NO_OFFSET;
-				instruction.rightOffset = runtime::NO_OFFSET;
-				instruction.immBool = val.immBool;
-				instruction.opCode = BCOpCode.CONSTB;
-				instruction.immKind = BCOperandKind.IMM_BOOL;
-			}
+			instruction.destOffset = destOffset;
+			instruction.leftOffset = runtime::NO_OFFSET;
+			instruction.rightOffset = runtime::NO_OFFSET;
+			instruction.immBool = val.immBool;
+			instruction.opCode = BCOpCode.CONSTB;
+			instruction.immKind = BCOperandKind.IMM_BOOL;
 		case MirOperandKind.IMM_STRING:
-
-			{
-				instruction.destOffset = destOffset;
-				instruction.leftOffset = runtime::NO_OFFSET;
-				instruction.rightOffset = runtime::NO_OFFSET;
-				instruction.immStringIdx = this.push_string_imm_get_idx(val.immString.text());
-				instruction.opCode = BCOpCode.CONSTS;
-				instruction.immKind = BCOperandKind.IMM_STRING;
-			}
+			instruction.destOffset = destOffset;
+			instruction.leftOffset = runtime::NO_OFFSET;
+			instruction.rightOffset = runtime::NO_OFFSET;
+			instruction.immStringIdx = this.push_string_imm_get_idx(val.immString.text());
+			instruction.opCode = BCOpCode.CONSTS;
+			instruction.immKind = BCOperandKind.IMM_STRING;
 		default:
-
-			{
-				log::errlogn("Unsupported store op for %s", val.kind);
-				this.hadError = true;
-			}
+			log::errlogn("Unsupported store op for %s", val.kind);
+			this.hadError = true;
 	}
 	this.bcOutput.instructions.push(instruction);
 }

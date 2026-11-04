@@ -1,3 +1,4 @@
+module main;
 fn bool program() {
     if (true) { echo(1); }
     else {

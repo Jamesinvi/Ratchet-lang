@@ -1,4 +1,7 @@
-program        -> declaration* EOF ;
+program        -> sourceFile* EOP ;
+sourceFile     -> moduleDecl ( declaration | useStmt )* EOF ;
+moduleDecl     -> "module" IDENTIFIER ";" ;
+useStmt        -> "use" IDENTIFIER ";" ;
 
 // Top-level declarations
 declaration    -> funDecl | structDecl | varDecl ;
@@ -9,9 +12,11 @@ fieldDecl      -> type IDENTIFIER ";" ;
 methodDecl     -> "method" type IDENTIFIER "(" parameters? ")" block ;
 
 // Types
-// Base types consume one token. Built-in refs such as "int&" are single
-// lexer tokens. Declared struct refs/pointers such as "Vec3&" and "Vec3*"
-// are accepted as identifier-like type tokens after predeclaration.
+// Built-in refs such as "int&" are single lexer tokens. Named types can
+// carry a module qualifier. Attached struct refs/pointers such as "Vec3&"
+// and "Vec3*" are identifier tokens whose suffix is separated by the parser.
+// Named reference/pointer suffixes must be attached to the identifier.
+// Named types resolve through the declaring module and the file's imports.
 // Inline array sizes are integer literals from 0 to 32767.
 type           -> baseType arraySuffix? ;
 baseType       -> "int"
@@ -20,8 +25,8 @@ baseType       -> "int"
                | "bool"
                | "null"
                | "int&" | "float&" | "double&" | "bool&"
-               | DECLARED_STRUCT_TYPE
-               | DECLARED_STRUCT_REF_OR_PTR ;
+               | namedType ;
+namedType      -> IDENTIFIER ( "::" IDENTIFIER )? ( "&" | "*" )? ;
 arraySuffix    -> "[" INTEGER "]"
                | "[" "]" ( "&" | "*" ) ;
 
@@ -65,7 +70,7 @@ primary        -> "true"
                | FLOAT
                | DOUBLE
                | STRING_LITERAL
-               | IDENTIFIER
+               | IDENTIFIER ( "::" IDENTIFIER )?
                | newExpr
                | "(" expression ")" ;
 

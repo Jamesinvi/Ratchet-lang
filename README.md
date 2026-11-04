@@ -92,6 +92,17 @@ provided by the standard library.
 3. `T*` manually managed/native pointers
 4. Array forms such as `T[N]`, `T[]&`, and `T[]*`
 
+Struct types, functions, and globals share a namespace within each module.
+A file starts with `module name;`. A `use other;` declaration makes that
+module's names available throughout the importing file. Module lookup requires
+a qualifier, such as `geometry::Point`, when an unqualified name matches
+distinct declarations in the current module and its imports. Local values
+take precedence over module declarations in expressions.
+
+Same-named structs in different modules are distinct types. Qualified names
+also support reference and array forms, such as `geometry::Point&` and
+`geometry::Point[4]`.
+
 <a id="functions" name="functions"></a>
 ## Functions
 

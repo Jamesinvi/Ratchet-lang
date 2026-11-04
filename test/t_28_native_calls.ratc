@@ -1,3 +1,4 @@
+module main;
 fn float nativeRoot(float value) {
     return sqrtf(value);
 }

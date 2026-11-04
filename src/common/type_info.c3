@@ -44,6 +44,7 @@ enum ValueType : char
 	FLOAT,
 	DOUBLE,
 	BOOL,
+	RUNE,
 	STRUCT,
 	REF,
 	PTR,
@@ -70,6 +71,7 @@ fn ushort TypeInfo.size(TypeInfo* this)
 		case ValueType.FLOAT: return float::size;
 		case ValueType.DOUBLE: return double::size;
 		case ValueType.BOOL: return bool::size;
+		case ValueType.RUNE: return int::size;
 		case ValueType.STRING_LITERAL: return StringIdx::size;
 		case ValueType.REF: nextcase;
 		case ValueType.PTR: return uptr::size;
@@ -89,6 +91,7 @@ fn ushort TypeInfo.alignment(TypeInfo* this)
 		case ValueType.FLOAT: return float::alignment;
 		case ValueType.DOUBLE: return double::alignment;
 		case ValueType.BOOL: return bool::alignment;
+		case ValueType.RUNE: return int::alignment;
 		case ValueType.STRING_LITERAL: return StringIdx::alignment;
 		case ValueType.REF: nextcase;
 		case ValueType.PTR: return uptr::alignment;
@@ -164,6 +167,7 @@ fn bool TypeInfo.is_builtin(TypeInfo* this) @inline
 		case ValueType.FLOAT: return true;
 		case ValueType.DOUBLE: return true;
 		case ValueType.BOOL: return true;
+		case ValueType.RUNE: return true;
 		case ValueType.NULL: return true;
 		case ValueType.STRING_LITERAL: return true;
 		case ValueType.REF: return false;

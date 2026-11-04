@@ -1,3 +1,4 @@
+module main;
 // Compilation benchmark: nested managed references, alias assignments, and method calls.
 // Work is in the source structure; runtime loops stay small.
 

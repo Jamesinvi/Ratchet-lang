@@ -16,13 +16,10 @@ CompilationContext compilationCtx;
 List{Token} tokens;
 StringInterner internedSourceStrings;
 
-// This map is used by the parser so the user can't define the same struct twice
+// Runtime metadata owns its strings beyond the compilation lifetime.
 StringInterner typeInfoStrings;
-HashMap{String, DeclIdx} declaredStructs;
-HashMap{String, DeclIdx} declaredFunctions;
 
-// This map maps a struct name to its index in structTypes
-HashMap{String, int} structNamesToIdx;
+// Runtime layouts are addressed by the type index assigned to each struct declaration.
 List{CompStructTypeInfo} structTypes;
 
 
@@ -42,9 +39,6 @@ fn void initialize_globals()
 	typeInfoAllocator.init(mem, 32 * 1024);
 	internedSourceStrings.init(&globals::compAllocator, 512);
 	typeInfoStrings.init(&globals::typeInfoAllocator, 512);
-	declaredStructs.init(&globals::compAllocator, 64);
-	declaredFunctions.init(&globals::compAllocator, 128);
-	structNamesToIdx.init(&globals::compAllocator, 64);
 	structTypes.init(&globals::typeInfoAllocator, 64);
 	compilationCtx = { };
 	globalsInitialized = true;
@@ -57,9 +51,6 @@ fn void cleanup_globals()
 	typeInfoAllocator.free();
 	compilationCtx = { };
 	tokens = { };
-	declaredStructs = { };
-	declaredFunctions = { };
-	structNamesToIdx = { };
 	structTypes = { };
 	internedSourceStrings = { };
 	typeInfoStrings = { };
@@ -70,12 +61,10 @@ fn void cleanup_compilation_only_data()
 {
 	compAllocator.free();
 	compilationCtx.ast = { };
+	compilationCtx.moduleNamesToIds = { };
 	compilationCtx.symbolTable = { };
 	compilationCtx.analysisErrors = { };
 	tokens = { };
-	declaredStructs = { };
-	declaredFunctions = { };
-	structNamesToIdx = { };
 	internedSourceStrings = { };
 }
 
