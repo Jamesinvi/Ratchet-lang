@@ -1,4 +1,9 @@
 module main;
+
+fn int identity(int value) {
+    return value;
+}
+
 fn bool program(){
     int a = 35;
     int b = 10;
@@ -7,5 +12,19 @@ fn bool program(){
     int d = 50 / b;
     echo(d);
     echo(c);
+
+    // Negate literals, variables, and nested expressions, including a call argument.
+    echo(identity(-5));
+    echo(-a);
+    echo(-(-b));
+    echo(-(a + b));
+
+    // Exercise both floating-point instructions and preserve negative zero.
+    float f = 2.5f;
+    double g = 3.25;
+    echo(-f);
+    echo(-g);
+    echo(-0.0f);
+    echo(-0.0);
     return false;
 }

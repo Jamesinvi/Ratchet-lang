@@ -562,6 +562,31 @@ fn MirOperand MirGenerator.lower_expr(MirGenerator* this, ExprIdx exprIdx)
 		case ExprKind.BOOL: return { .kind = MirOperandKind.IMM_BOOL, .immBool = expr.boolLiteral };
 		case ExprKind.NULL: return { .kind = MirOperandKind.IMM_NULL, .immInt = 0 };
 		case ExprKind.STRING_LITERAL: return { .kind = MirOperandKind.IMM_STRING, .immString = this.inputAst.names[expr.stringLiteral] };
+		case ExprKind.UNARY:
+			MirOperand rhs = this.lower_expr(expr.unary.rhs);
+			MirRegisterID resultReg = this.currentReg++;
+			OperandIdx start = this.operands_len();
+			this.output.operands.push(rhs);
+			MirOpCode opCode;
+			switch (expr.unary.op)
+			{
+				case UnOp.NEG: opCode = MirOpCode.NEG;
+				case UnOp.NOT:
+					// Boolean negation is equivalent to comparing with false.
+					opCode = MirOpCode.EQ;
+					this.output.operands.push({ .kind = MirOperandKind.IMM_BOOL, .immBool = false });
+				default: unreachable();
+			}
+			MirInstruction negateInst = {
+				.opCode = opCode,
+				.type = this.symbolTable.exprTypes[exprIdx],
+				.result = resultReg,
+				.operandsStart = start,
+				.operandsEnd = this.operands_len(),
+				.sourceExprIdx = exprIdx,
+			};
+			this.output.instructions.push(negateInst);
+			return { .kind = MirOperandKind.REGISTER, .regId = resultReg };
 		case ExprKind.BINARY:
 			MirOpCode opCode = ast_to_mir_op(expr.binary.op);
 			MirOperand rhs = this.lower_expr(expr.binary.rhs);

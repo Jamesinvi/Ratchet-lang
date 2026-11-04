@@ -142,6 +142,10 @@ fn RunResult Vm.execute_program(Vm* vm)
 			case BCOpCode.CONSTD: vm.const_op(inst, double);
 			case BCOpCode.CONSTB: vm.const_op(inst, bool);
 			case BCOpCode.CONSTS: vm.const_op(inst, StringIdx);
+			// Negate
+			case BCOpCode.NEGI: vm.neg_op(inst, int);
+			case BCOpCode.NEGF: vm.neg_op(inst, float);
+			case BCOpCode.NEGD: vm.neg_op(inst, double);
 			// Less
 			case BCOpCode.LESSI: vm.cmp_op(inst, int, VmCmpOp.LESS);
 			case BCOpCode.LESSF: vm.cmp_op(inst, float, VmCmpOp.LESS);
@@ -370,6 +374,14 @@ macro Vm.const_op(Vm* vm, BCInstruction* inst, $Type)
 	// c3fmt on
 	*dst = field;
 }
+
+macro Vm.neg_op(Vm* vm, BCInstruction* inst, $Type)
+{
+	$Type* dst = ($Type*)&vm.stack[vm.frame.base + inst.destOffset];
+	$Type* src = ($Type*)&vm.stack[vm.frame.base + inst.leftOffset];
+	*dst = -*src;
+}
+
 
 macro Vm.mov_op(Vm* vm, BCInstruction* inst, $Type)
 {

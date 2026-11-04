@@ -54,7 +54,7 @@ fn void t_09_simple_casts() @test
 
 fn void t_10_simple_math() @test
 {
-	compile_and_run_file("./test/t_10_simple_math.ratc", "5\n375\n")!!;
+	compile_and_run_file("./test/t_10_simple_math.ratc", "5\n375\n-5\n-35\n10\n-45\n-2.500000\n-3.250000\n-0.000000\n-0.000000\n")!!;
 }
 
 fn void t_11_long_file() @test

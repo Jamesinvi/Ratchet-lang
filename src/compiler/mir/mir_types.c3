@@ -43,6 +43,7 @@ enum MirOpCode : char (String asStr)
 {
 	ADD           { "add" },
 	SUB           { "sub" },
+	NEG           { "neg" },
 	MUL           { "mul" },
 	DIV           { "div" },
 	EQ            { "eq" },

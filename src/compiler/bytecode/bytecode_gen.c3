@@ -188,6 +188,7 @@ fn BCBlockIdx BCGenerator.lower_block(BCGenerator* this, MirBlock* mirBlock, BCF
 			case MirOpCode.OR: this.lower_cmp_op(BCOpCodeCategory.OR, mirInstruction);
 			case MirOpCode.ADD: this.lower_math_op(BCOpCodeCategory.ADD, mirInstruction);
 			case MirOpCode.SUB: this.lower_math_op(BCOpCodeCategory.SUB, mirInstruction);
+			case MirOpCode.NEG: this.lower_negate(mirInstruction);
 			case MirOpCode.MUL: this.lower_math_op(BCOpCodeCategory.MUL, mirInstruction);
 			case MirOpCode.DIV: this.lower_math_op(BCOpCodeCategory.DIV, mirInstruction);
 			case MirOpCode.ECHO: this.lower_echo(mirInstruction);
@@ -439,6 +440,29 @@ fn void BCGenerator.lower_echo(BCGenerator* this, MirInstruction* mirInstruction
 	this.bcOutput.instructions.push(instruction);
 }
 
+
+fn void BCGenerator.lower_negate(BCGenerator* this, MirInstruction* mirInstruction)
+{
+	MirOperand source = this.mirInput.operands[mirInstruction.operandsStart];
+	short sourceOffset = this.bind_operand_get_offset(source, mirInstruction.type);
+	short destOffset = this.bind_mir_register_get_offset(mirInstruction.result, mirInstruction.type);
+	BCOpCode opCode;
+	switch (mirInstruction.type.type)
+	{
+		case ValueType.INT: opCode = BCOpCode.NEGI;
+		case ValueType.FLOAT: opCode = BCOpCode.NEGF;
+		case ValueType.DOUBLE: opCode = BCOpCode.NEGD;
+		default: unreachable();
+	}
+	// Unary instructions read leftOffset and write destOffset; there is no right operand.
+	this.bcOutput.instructions.push({
+		.opCode = opCode,
+		.destOffset = destOffset,
+		.leftOffset = sourceOffset,
+		.rightOffset = runtime::NO_OFFSET,
+		.immKind = BCOperandKind.INVALID,
+	});
+}
 
 fn void BCGenerator.lower_math_op(BCGenerator* this, BCOpCodeCategory opCodeCategory, MirInstruction* mirInstruction)
 {
