@@ -11,12 +11,13 @@ import globals;
 import libc;
 import std::collections;
 import std::io::file;
+import std::time;
 
 alias Lexer = lexer::Lexer;
 alias Parser = parser::Parser;
 alias ctx = globals::compilationCtx;
 
-const PRINT_COMP_PIPELINE       = false;
+const PRINT_COMP_PIPELINE       = true;
 const KEEP_DEBUG_DATA_IN_MEMORY = false;
 
 enum CompilationOutcome : int
@@ -54,6 +55,7 @@ struct CompilationContext
 fn CompilationResult compile_program(String path, bool silent = false)
 {
 	CompilationResult result;
+	Time preCompTimestamp = std::time::now();
 	globals::initialize_globals();
 	ctx.moduleNamesToIds = { };
 	ctx.moduleNamesToIds.init(&globals::compAllocator);
@@ -102,13 +104,9 @@ fn CompilationResult compile_program(String path, bool silent = false)
 		result.outcome = CompilationOutcome.ANALYSIS_ERROR;
 		return result;
 	}
-	else
-	{
-		if (!silent)
-		{
-			log::logn("Compiled successfully");
-		}
-	}
+
+	defer report_compilation_time(preCompTimestamp, silent);
+
 
 	// ------------ Lower, MIR -----------
 	MirProgram? mirProgram = compiler::mir::generate_mir(&ctx.ast, &ctx.symbolTable, &globals::compAllocator);
@@ -151,3 +149,12 @@ fn void cleanup()
 	globals::cleanup_globals();
 }
 
+fn void report_compilation_time(Time timeAtStart, bool silent = false)
+{
+	NanoDuration durationNano = (timeAtStart - std::time::now()).to_nano();
+	if (!silent)
+	{
+		log::log("Compilation took: ");
+		log::log("%s", durationNano);
+	}
+}

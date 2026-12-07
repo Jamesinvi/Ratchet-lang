@@ -43,6 +43,8 @@ ParseRule[]rules = {
   [TokenType.DOT.ordinal]           = {null,                    &Parser.dot,        Precedence.CALL},
   [TokenType.MINUS.ordinal]         = {&Parser.unary,           &Parser.binary,     Precedence.TERM},
   [TokenType.PLUS.ordinal]          = {null,                    &Parser.binary,     Precedence.TERM},
+  [TokenType.INCREMENT.ordinal]     = {null,                    &Parser.increment,  Precedence.ASSIGNMENT},
+  [TokenType.DECREMENT.ordinal]     = {null,                    &Parser.increment,  Precedence.ASSIGNMENT},
   [TokenType.SEMICOLON.ordinal]     = {null,                    null,               Precedence.NONE},
   [TokenType.SLASH.ordinal]         = {null,                    &Parser.binary,     Precedence.FACTOR},
   [TokenType.STAR.ordinal]          = {null,                    &Parser.binary,     Precedence.FACTOR},
@@ -75,6 +77,7 @@ ParseRule[]rules = {
   [TokenType.SUPER.ordinal]         = {null,                    null,               Precedence.NONE},
   [TokenType.TRUE.ordinal]          = {&Parser.literal_true,    null,               Precedence.NONE},
   [TokenType.WHILE.ordinal]         = {null,                    null,               Precedence.NONE},
+  [TokenType.FOR.ordinal]           = {null,                    null,               Precedence.NONE},
   [TokenType.EOF.ordinal]           = {null,                    null,               Precedence.NONE},
   [TokenType.NEW.ordinal]           = {&Parser.new_expr,        null,               Precedence.NONE},
   [TokenType.AS.ordinal]            = {null,                    &Parser.as,         Precedence.AS},
@@ -82,4 +85,3 @@ ParseRule[]rules = {
   [TokenType.OPEN_BRACKET.ordinal]  = {null,                    &Parser.indexing,   Precedence.CALL},
 };
 // c3fmt on
-

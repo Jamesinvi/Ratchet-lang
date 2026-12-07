@@ -38,6 +38,7 @@ statement      -> echoStmt
                | block
                | ifStmt
                | whileStmt
+               | forStmt
                | returnStmt
                | exprStmt ;
 
@@ -48,6 +49,9 @@ echoStmt       -> "echo" expression ";" ;
 exprStmt       -> expression ";" ;
 ifStmt         -> "if" "(" expression ")" block ( "else" block )? ;
 whileStmt      -> "while" "(" expression ")" block ;
+// The initializer is a declaration or empty; varDecl includes its semicolon.
+// An omitted condition is always true; an omitted update performs no work.
+forStmt        -> "for" "(" ( varDecl | ";" ) expression? ";" expression? ")" block ;
 returnStmt     -> "return" expression? ";" ;
 
 // Expressions, written by precedence from lowest to highest.
@@ -82,4 +86,4 @@ arguments      -> argument ( "," argument )* ;
 argument       -> ( "in" | "inout" )? expression ;
 
 // Not currently parsed despite older grammar entries:
-// top-level method declarations, for statements, struct literals.
+// top-level method declarations, struct literals.

@@ -1,0 +1,281 @@
+module main;
+
+// Run directly: build/Ratchet_Interpreter test/t_33_for_loops.ratc
+// Success prints the check count and zero failures after FOR LOOP RESULTS.
+// A failure prints its numbered check; program() returns true on failure.
+// Initializers currently support declarations only. Invalid syntax and
+// out-of-scope references require separate compile-error tests.
+
+struct Audit {
+    int checks;
+    int failures;
+
+    method null expect(int id, bool condition) {
+        this.checks = this.checks + 1;
+        if (!condition) {
+            this.failures = this.failures + 1;
+            echo("FAILED FOR CHECK");
+            echo(id);
+        }
+    }
+}
+
+// Record evaluation order: initialization=1, condition=2, body=3, update=4.
+struct Trace {
+    int events;
+    int initializations;
+    int conditions;
+    int bodies;
+    int updates;
+
+    method int start() {
+        this.events = this.events * 10 + 1;
+        this.initializations = this.initializations + 1;
+        return 0;
+    }
+
+    method bool test(int value, int limit) {
+        this.events = this.events * 10 + 2;
+        this.conditions = this.conditions + 1;
+        return value < limit;
+    }
+
+    method null body() {
+        this.events = this.events * 10 + 3;
+        this.bodies = this.bodies + 1;
+    }
+
+    method int step(int value) {
+        this.events = this.events * 10 + 4;
+        this.updates = this.updates + 1;
+        return value + 1;
+    }
+}
+
+fn int returnFromFor(inout Trace trace) {
+    for (int i = trace.start(); trace.test(i, 5); i = trace.step(i)) {
+        trace.body();
+        if (i == 1) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+fn int returnFromEmptyHeader() {
+    for (;;) {
+        return 42;
+    }
+    return -1;
+}
+
+fn bool program() {
+    Audit audit;
+    int sum = 0;
+    int counter = 0;
+
+    // Checks 1-8: all combinations of initializer, condition, and update.
+    for (int i = 0; i < 3; i = i + 1) {
+        sum = sum + i;
+    }
+    audit.expect(1, sum == 3);
+
+    sum = 0;
+    for (; counter < 3; counter = counter + 1) {
+        sum = sum + counter;
+    }
+    audit.expect(2, sum == 3 and counter == 3);
+
+    sum = 0;
+    for (int i = 0; ; i = i + 1) {
+        if (i == 3) { break; }
+        sum = sum + i;
+    }
+    audit.expect(3, sum == 3);
+
+    sum = 0;
+    for (int i = 0; i < 3; ) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    audit.expect(4, sum == 3);
+
+    sum = 0;
+    counter = 0;
+    for (; ; counter = counter + 1) {
+        if (counter == 3) { break; }
+        sum = sum + counter;
+    }
+    audit.expect(5, sum == 3 and counter == 3);
+
+    sum = 0;
+    counter = 0;
+    for (; counter < 3; ) {
+        sum = sum + counter;
+        counter = counter + 1;
+    }
+    audit.expect(6, sum == 3 and counter == 3);
+
+    sum = 0;
+    for (int i = 0; ; ) {
+        if (i == 3) { break; }
+        sum = sum + i;
+        i = i + 1;
+    }
+    audit.expect(7, sum == 3);
+
+    sum = 0;
+    counter = 0;
+    for (;;) {
+        if (counter == 3) { break; }
+        sum = sum + counter;
+        counter = counter + 1;
+    }
+    audit.expect(8, sum == 3 and counter == 3);
+
+    // Initialization runs once; false conditions skip both body and update.
+    Trace zero;
+    for (int i = zero.start(); zero.test(i, 0); i = zero.step(i)) {
+        zero.body();
+    }
+    audit.expect(9, zero.events == 12);
+    audit.expect(10, zero.initializations == 1 and zero.conditions == 1);
+    audit.expect(11, zero.bodies == 0 and zero.updates == 0);
+
+    Trace one;
+    for (int i = one.start(); one.test(i, 1); i = one.step(i)) {
+        one.body();
+    }
+    audit.expect(12, one.events == 12342);
+
+    Trace multiple;
+    for (int i = multiple.start(); multiple.test(i, 2); i = multiple.step(i)) {
+        multiple.body();
+    }
+    audit.expect(13, multiple.events == 12342342);
+    audit.expect(14, multiple.initializations == 1 and multiple.conditions == 3);
+    audit.expect(15, multiple.bodies == 2 and multiple.updates == 2);
+
+    // Continue executes update; break skips update and the next condition.
+    Trace continued;
+    sum = 0;
+    for (int i = continued.start(); continued.test(i, 2); i = continued.step(i)) {
+        continued.body();
+        if (i == 0) { continue; }
+        sum = sum + i;
+    }
+    audit.expect(16, continued.events == 12342342 and sum == 1);
+
+    Trace broken;
+    for (int i = broken.start(); broken.test(i, 2); i = broken.step(i)) {
+        broken.body();
+        break;
+        broken.body(); // Must be unreachable.
+    }
+    audit.expect(17, broken.events == 123 and broken.updates == 0);
+
+    // Without update, continue must recheck the condition immediately.
+    counter = 0;
+    sum = 0;
+    for (; counter < 4; ) {
+        counter = counter + 1;
+        if (counter == 2) { continue; }
+        sum = sum + counter;
+    }
+    audit.expect(18, counter == 4 and sum == 8);
+
+    // Without condition, continue still executes a present update.
+    sum = 0;
+    for (int i = 0; ; i = i + 1) {
+        if (i == 1) { continue; }
+        if (i == 4) { break; }
+        sum = sum + i;
+    }
+    audit.expect(19, sum == 5);
+
+    // Both condition and update absent, with continue and break.
+    counter = 0;
+    sum = 0;
+    for (;;) {
+        counter = counter + 1;
+        if (counter == 2) { continue; }
+        if (counter == 4) { break; }
+        sum = sum + counter;
+    }
+    audit.expect(20, counter == 4 and sum == 4);
+
+    Trace returned;
+    int result = returnFromFor(inout returned);
+    audit.expect(21, result == 1 and returned.events == 123423);
+    audit.expect(22, returned.updates == 1 and returned.conditions == 2);
+    audit.expect(23, returnFromEmptyHeader() == 42);
+
+    // Inner break/continue must not change the outer loop's targets.
+    sum = 0;
+    int outerTails = 0;
+    for (int i = 0; i < 3; i = i + 1) {
+        for (int j = 0; j < 5; j = j + 1) {
+            if (j == 1) { continue; }
+            if (j == 3) { break; }
+            sum = sum + i * 10 + j;
+        }
+        if (i == 1) { continue; }
+        outerTails = outerTails + 1;
+    }
+    audit.expect(24, sum == 66 and outerTails == 2);
+
+    // Mixed loop kinds exercise restoration of both kinds of loop context.
+    counter = 0;
+    sum = 0;
+    while (counter < 2) {
+        counter = counter + 1;
+        for (int i = 0; i < 4; i = i + 1) {
+            if (i == 1) { continue; }
+            if (i == 3) { break; }
+            sum = sum + 1;
+        }
+        continue;
+        sum = sum + 100;
+    }
+    audit.expect(25, counter == 2 and sum == 4);
+
+    sum = 0;
+    for (int i = 0; i < 2; i = i + 1) {
+        int j = 0;
+        while (j < 4) {
+            j = j + 1;
+            if (j == 2) { continue; }
+            if (j == 4) { break; }
+            sum = sum + 1;
+        }
+        continue;
+        sum = sum + 100;
+    }
+    audit.expect(26, sum == 4);
+
+    // Empty body still executes updates and eventually exits.
+    counter = 0;
+    for (; counter < 3; counter = counter + 1) {
+    }
+    audit.expect(27, counter == 3);
+
+    // Reusing the initializer's name after the loop must be legal.
+    sum = 0;
+    for (int scoped = 0; scoped < 2; scoped = scoped + 1) {
+        sum = sum + scoped;
+    }
+    int scoped = 9;
+    audit.expect(28, scoped == 9 and sum == 1);
+
+    // A loop-local declaration may shadow an outer variable without changing it.
+    int shadow = 7;
+    for (int shadow = 0; shadow < 2; shadow = shadow + 1) {
+        sum = sum + shadow;
+    }
+    audit.expect(29, shadow == 7 and sum == 2);
+
+    echo("FOR LOOP RESULTS");
+    echo(audit.checks);
+    echo(audit.failures);
+    return audit.failures != 0;
+}

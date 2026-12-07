@@ -209,6 +209,7 @@ enum StmtKind : char
 struct VarDeclStmt  { TypeAst type; NameIdx nameIdx;    ExprIdx init;}
 struct IfStmt       { ExprIdx cond; StmtIdx thenBlock;  StmtIdx elseBlock; }
 struct WhileStmt    { ExprIdx cond; StmtIdx body; }
+struct ForStmt    	{ StmtIdx init; ExprIdx cond; 		ExprIdx update; StmtIdx body; }
 struct BlockStmt    { List{StmtIdx} stmts; }
 struct RetStmt      { ExprIdx value;}
 struct UseStmt      { ModuleID moduleId;}
@@ -224,6 +225,7 @@ struct Stmt
 		VarDeclStmt varDecl; // init may be no NO_IDX
 		IfStmt ifStmt; // else block might NO_IDX (only if exists)
 		WhileStmt whileStmt;
+		ForStmt forStmt;
 		BlockStmt blockStmt;
 		RetStmt retStmt; // value might be NO_IDX ("return;")
 		UseStmt useStmt;
@@ -372,9 +374,9 @@ fn void ProgramAst.print_pass_mode(ProgramAst* this, ParamPassMode passMode)
 {
 	switch (passMode)
 	{
-		case ParamPassMode.IN: log::log("in ");
+		case ParamPassMode.IN:    log::log("in ");
 		case ParamPassMode.INOUT: log::log("inout ");
-		default: break;
+		default:                  break;
 	}
 }
 
@@ -446,6 +448,27 @@ fn void ProgramAst.print_statement(ProgramAst* this, Stmt* stmt, int indent)
 			this.print_statement(&this.statements[stmt.whileStmt.body], indent + 2);
 			this.print_indent(indent);
 			log::logn("}");
+		case StmtKind.FOR:
+			this.print_indent(indent);
+			log::log("for (");
+			if (stmt.forStmt.init != NO_IDX)
+			{
+				this.print_statement(&this.statements[stmt.forStmt.init], 0);
+			}
+			log::log(";");
+			if (stmt.forStmt.cond != NO_IDX)
+			{
+				this.print_expression(&this.expressions[stmt.forStmt.cond]);
+			}
+			log::log(";");
+			if (stmt.forStmt.update != NO_IDX)
+			{
+				this.print_expression(&this.expressions[stmt.forStmt.update]);
+			}
+			log::logn(") {");
+			this.print_statement(&this.statements[stmt.forStmt.body], indent + 2);
+			this.print_indent(indent);
+			log::logn("}");
 		case StmtKind.BLOCK:
 			this.print_indent(indent);
 			log::logn("{");
@@ -455,6 +478,7 @@ fn void ProgramAst.print_statement(ProgramAst* this, Stmt* stmt, int indent)
 			}
 			this.print_indent(indent);
 			log::logn("}");
+
 		default:
 			this.print_indent(indent);
 			log::logn("// stmt not implemented");
@@ -465,13 +489,13 @@ fn void ProgramAst.print_expression(ProgramAst* this, Expr* expr)
 {
 	switch (expr.kind)
 	{
-		case ExprKind.INT: log::log("<int> %s", expr.intLiteral);
-		case ExprKind.FLOAT: log::log("<float> %s", expr.floatLiteral);
-		case ExprKind.DOUBLE: log::log("<double> %s", expr.doubleLiteral);
-		case ExprKind.BOOL: log::log("<bool> %s", expr.boolLiteral);
-		case ExprKind.NULL: log::log("<null>");
+		case ExprKind.INT:            log::log("<int> %s", expr.intLiteral);
+		case ExprKind.FLOAT:          log::log("<float> %s", expr.floatLiteral);
+		case ExprKind.DOUBLE:         log::log("<double> %s", expr.doubleLiteral);
+		case ExprKind.BOOL:           log::log("<bool> %s", expr.boolLiteral);
+		case ExprKind.NULL:           log::log("<null>");
 		case ExprKind.STRING_LITERAL: log::log("\"%s\"", this.names[expr.stringLiteral].text());
-		case ExprKind.THIS: log::log("@this");
+		case ExprKind.THIS:           log::log("@this");
 		case ExprKind.VAR:
 			if (expr.varExpr.qualifier != NO_IDX) log::log("%s::", this.names[expr.varExpr.qualifier].text());
 			log::log("%s", this.names[expr.varExpr.name].text());
@@ -522,4 +546,3 @@ fn void ProgramAst.print_expression(ProgramAst* this, Expr* expr)
 		default: log::log("<?expr?>");
 	}
 }
-

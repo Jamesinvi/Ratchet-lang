@@ -30,6 +30,8 @@ enum TokenType : char
 	LESS,
 	LESS_EQUAL,
 	QUALIFIER, // "::"
+	INCREMENT, // "++"
+	DECREMENT, // "--"
 
 	// Literals.
 	IDENTIFIER,
@@ -196,18 +198,17 @@ fn bool TokenType.is_builtin_ptr(TokenType* t)
 	// c3fmt on
 }
 
-fn bool Token.is_builtin_type(Token* t)
+fn bool Token.is_builtin_type(Token* t) @inline
 {
 	return t.tokenType.is_builtin_type();
 }
 
-fn bool Token.is_builtin_ref_like(Token* t)
+fn bool Token.is_builtin_ref_like(Token* t) @inline
 {
 	return t.tokenType.is_builtin_ref_like();
 }
 
-fn bool Token.is_builtin_ptr(Token* t)
+fn bool Token.is_builtin_ptr(Token* t) @inline
 {
 	return t.tokenType.is_builtin_ptr();
 }
-

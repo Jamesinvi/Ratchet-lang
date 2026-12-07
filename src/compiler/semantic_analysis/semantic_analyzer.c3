@@ -508,6 +508,7 @@ fn TypeResult SemanticAnalyzer.analyze_stmt(SemanticAnalyzer* this, StmtIdx stmt
 			bool insideMethod = this.is_in_method();
 			TypeResult scopeReturnType = type_ok(this.currentReturnType);
 			this.begin_scope(scopeReturnType, insideMethod);
+			defer this.end_scope();
 			foreach (childIdx : stmt.blockStmt.stmts)
 			{
 				TypeResult result = this.analyze_stmt(childIdx);
@@ -517,7 +518,6 @@ fn TypeResult SemanticAnalyzer.analyze_stmt(SemanticAnalyzer* this, StmtIdx stmt
 					return result;
 				}
 			}
-			this.end_scope();
 			return type_ok(make_type(ValueType.NULL));
 		case StmtKind.IF:
 			TypeInfo boolType = make_type(ValueType.BOOL);
@@ -547,6 +547,38 @@ fn TypeResult SemanticAnalyzer.analyze_stmt(SemanticAnalyzer* this, StmtIdx stmt
 			}
 			this.currentLoopDepth++;
 			TypeResult bodyTypeResult = this.analyze_stmt(stmt.whileStmt.body);
+			this.currentLoopDepth--;
+			return bodyTypeResult;
+		case StmtKind.FOR:
+			// This part is useful so the "init" doesn't leak outside the loop
+			bool insideMethod = this.is_in_method();
+			TypeResult scopeReturnType = type_ok(this.currentReturnType);
+			this.begin_scope(scopeReturnType, insideMethod);
+			defer this.end_scope();
+			if (stmt.forStmt.init != parser::NO_IDX)
+			{
+				TypeResult initType = this.analyze_stmt(stmt.forStmt.init);
+				if (initType.hadError) return initType;
+			}
+			if (stmt.forStmt.cond != parser::NO_IDX)
+			{
+				TypeInfo boolType   = make_type(ValueType.BOOL);
+				Expr* condExpr      = &this.ast.expressions[stmt.forStmt.cond];
+				TypeResult condType = this.analyze_expr(stmt.forStmt.cond);
+				if (condType.hadError) return condType;
+				if (condType.value.type != ValueType.BOOL)
+				{
+					return this.type_error(ErrorKind.TYPE_MISMATCH, condType.value, boolType, condExpr.span);
+				}
+			}
+			if (stmt.forStmt.update != parser::NO_IDX)
+			{
+				TypeResult updateTypeResult = this.analyze_expr(stmt.forStmt.update);
+				if (updateTypeResult.hadError) return updateTypeResult;
+			}
+
+			this.currentLoopDepth++;
+			TypeResult bodyTypeResult = this.analyze_stmt(stmt.forStmt.body);
 			this.currentLoopDepth--;
 			return bodyTypeResult;
 		case StmtKind.RETURN:
@@ -600,23 +632,23 @@ fn TypeResult SemanticAnalyzer.analyze_expr(SemanticAnalyzer* this, ExprIdx expr
 	TypeResult result = { };
 	switch (expr.kind)
 	{
-		case ExprKind.VAR: result = this.analyze_expr_var(exprIdx);
-		case ExprKind.INT: result = type_ok(make_type(ValueType.INT));
-		case ExprKind.RUNE: result = type_ok(make_type(ValueType.RUNE));
-		case ExprKind.FLOAT: result = type_ok(make_type(ValueType.FLOAT));
-		case ExprKind.DOUBLE: result = type_ok(make_type(ValueType.DOUBLE));
-		case ExprKind.BOOL: result = type_ok(make_type(ValueType.BOOL));
-		case ExprKind.NULL: result = type_ok(make_type(ValueType.NULL));
+		case ExprKind.VAR:            result = this.analyze_expr_var(exprIdx);
+		case ExprKind.INT:            result = type_ok(make_type(ValueType.INT));
+		case ExprKind.RUNE:           result = type_ok(make_type(ValueType.RUNE));
+		case ExprKind.FLOAT:          result = type_ok(make_type(ValueType.FLOAT));
+		case ExprKind.DOUBLE:         result = type_ok(make_type(ValueType.DOUBLE));
+		case ExprKind.BOOL:           result = type_ok(make_type(ValueType.BOOL));
+		case ExprKind.NULL:           result = type_ok(make_type(ValueType.NULL));
 		case ExprKind.STRING_LITERAL: result = type_ok(make_type(ValueType.STRING_LITERAL));
-		case ExprKind.UNARY: result = this.analyze_expr_unary(exprIdx);
-		case ExprKind.BINARY: result = this.analyze_expr_binary(exprIdx);
-		case ExprKind.NEW: result = this.analyze_expr_new(exprIdx);
-		case ExprKind.THIS: result = this.analyze_expr_this(exprIdx);
-		case ExprKind.CALL: result = this.analyze_expr_call(exprIdx);
-		case ExprKind.MEMBER: result = this.analyze_expr_member(exprIdx);
-		case ExprKind.CAST: result = this.analyze_expr_cast(exprIdx);
-		case ExprKind.INDEXER: result = this.analyze_expr_indexer(exprIdx);
-		default: result = type_ok(make_type(ValueType.NULL));
+		case ExprKind.UNARY:          result = this.analyze_expr_unary(exprIdx);
+		case ExprKind.BINARY:         result = this.analyze_expr_binary(exprIdx);
+		case ExprKind.NEW:            result = this.analyze_expr_new(exprIdx);
+		case ExprKind.THIS:           result = this.analyze_expr_this(exprIdx);
+		case ExprKind.CALL:           result = this.analyze_expr_call(exprIdx);
+		case ExprKind.MEMBER:         result = this.analyze_expr_member(exprIdx);
+		case ExprKind.CAST:           result = this.analyze_expr_cast(exprIdx);
+		case ExprKind.INDEXER:        result = this.analyze_expr_indexer(exprIdx);
+		default:                      result = type_ok(make_type(ValueType.NULL));
 	}
 	if (!result.hadError)
 	{
@@ -827,7 +859,6 @@ fn TypeResult SemanticAnalyzer.analyze_expr_binary(SemanticAnalyzer* this, ExprI
 		case BinOp.SUB: nextcase;
 		case BinOp.MUL: nextcase;
 		case BinOp.DIV:
-
 			{
 				if (!is_numeric_type(lhsType.value) || !common::type_info_matches(lhsType.value, rhsType.value))
 				{
@@ -842,7 +873,7 @@ fn TypeResult SemanticAnalyzer.analyze_expr_binary(SemanticAnalyzer* this, ExprI
 				return this.type_error(ErrorKind.TYPE_MISMATCH, rhsType.value, lhsType.value, expr.span);
 			}
 			return type_ok(make_type(ValueType.BOOL));
-		case BinOp.LESS: nextcase;
+		case BinOp.LESS:    nextcase;
 		case BinOp.LESS_EQ: nextcase;
 		case BinOp.GREATER: nextcase;
 		case BinOp.GREATER_EQ:
@@ -903,10 +934,10 @@ fn bool SemanticAnalyzer.is_place_expr(SemanticAnalyzer* this, ExprIdx exprIdx)
 	Expr* expr = &this.ast.expressions[exprIdx];
 	switch (expr.kind)
 	{
-		case ExprKind.VAR: return true;
-		case ExprKind.THIS: return true;
+		case ExprKind.VAR:    return true;
+		case ExprKind.THIS:   return true;
 		case ExprKind.MEMBER: return this.is_place_expr(expr.member.base);
-		default: return false;
+		default:              return false;
 	}
 }
 
@@ -1109,4 +1140,3 @@ fn Scope* SemanticAnalyzer.current_scope(SemanticAnalyzer* this)
 {
 	return &this.scopes.items[this.currentScopeIdx];
 }
-

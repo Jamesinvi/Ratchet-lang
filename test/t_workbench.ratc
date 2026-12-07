@@ -3,8 +3,11 @@ module main;
 fn bool program()
 {
 	int a = 5;
-	rune b = '❤️';
-	echo b;
+	int b = 0;
+	for (int i = 0; i < a; i++)
+	{
+		echo(b);
+		b++;
+	}
 	return false;
 }
-

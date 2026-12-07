@@ -192,6 +192,11 @@ fn void t_32_use_unknown_module() @test
 	compile_and_expect_parse_error("./test/t_32_use_unknown_module.ratc");
 }
 
+fn void t_33_for_loops() @test
+{
+	compile_and_run_file("./test/t_33_for_loops.ratc", "FOR LOOP RESULTS\n29\n0\n")!!;
+}
+
 faultdef UNKNOWN_COMPILE_ERROR;
 faultdef OUTPUT_DOESNT_MATCH_ERROR;
 faultdef EXPECTED_ANALYSIS_ERROR;

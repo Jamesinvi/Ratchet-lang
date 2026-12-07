@@ -2,15 +2,16 @@ module common;
 import libc;
 import log;
 import std::collections::list;
+import std::core::ascii;
 
 fn bool is_digit(char c) @inline
 {
-	return c >= '0' && c <= '9';
+	return ascii::is_digit(c);
 }
 
 fn bool is_alpha_ascii(char c) @inline
 {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+	return ascii::is_alpha(c);
 }
 
 fn bool is_ref_char(char c) @inline

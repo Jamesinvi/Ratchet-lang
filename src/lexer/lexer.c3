@@ -74,28 +74,28 @@ fn void Lexer.parse_token(Lexer* this)
 
 	switch (character)
 	{
-		case ' ': discard_token();
+		case ' ':  discard_token();
 		case '\r': discard_token();
 		case '\t': discard_token();
-		case '(': this.add_token(TokenType.LEFT_PAREN);
-		case ')': this.add_token(TokenType.RIGHT_PAREN);
-		case '+': this.add_token(TokenType.PLUS);
-		case '-': this.add_token(TokenType.MINUS);
-		case '*': this.add_token(TokenType.STAR);
-		case ';': this.add_token(TokenType.SEMICOLON);
-		case '{': this.add_token(TokenType.LEFT_BRACE);
-		case '}': this.add_token(TokenType.RIGHT_BRACE);
-		case ',': this.add_token(TokenType.COMMA);
-		case '.': this.add_token(TokenType.DOT);
-		case '&': this.add_token(TokenType.AMPERSAND);
-		case '[': this.add_token(TokenType.OPEN_BRACKET);
-		case ']': this.add_token(TokenType.CLOSE_BRACKET);
-		case '<': this.add_token(this.match_c('=') ? TokenType.LESS_EQUAL : TokenType.LESS);
-		case '>': this.add_token(this.match_c('=') ? TokenType.GREATER_EQUAL : TokenType.GREATER);
-		case '!': this.add_token(this.match_c('=') ? TokenType.BANG_EQUAL : TokenType.BANG);
-		case '=': this.add_token(this.match_c('=') ? TokenType.EQUAL_EQUAL : TokenType.EQUAL);
+		case '(':  this.add_token(TokenType.LEFT_PAREN);
+		case ')':  this.add_token(TokenType.RIGHT_PAREN);
+		case '*':  this.add_token(TokenType.STAR);
+		case ';':  this.add_token(TokenType.SEMICOLON);
+		case '{':  this.add_token(TokenType.LEFT_BRACE);
+		case '}':  this.add_token(TokenType.RIGHT_BRACE);
+		case ',':  this.add_token(TokenType.COMMA);
+		case '.':  this.add_token(TokenType.DOT);
+		case '&':  this.add_token(TokenType.AMPERSAND);
+		case '[':  this.add_token(TokenType.OPEN_BRACKET);
+		case ']':  this.add_token(TokenType.CLOSE_BRACKET);
+		case '<':  this.add_token(this.match_c('=') ? TokenType.LESS_EQUAL : TokenType.LESS);
+		case '>':  this.add_token(this.match_c('=') ? TokenType.GREATER_EQUAL : TokenType.GREATER);
+		case '!':  this.add_token(this.match_c('=') ? TokenType.BANG_EQUAL : TokenType.BANG);
+		case '=':  this.add_token(this.match_c('=') ? TokenType.EQUAL_EQUAL : TokenType.EQUAL);
 		case '\'': this.rune();
-		case '"': this.string();
+		case '+':  this.plus();
+		case '-':  this.minus();
+		case '"':  this.string();
 		case ':':
 			if (this.match_c(':'))
 			{
@@ -212,6 +212,31 @@ fn void Lexer.add_token(Lexer* this, TokenType tokenType)
 	InternedString internedLexeme = globals::internedSourceStrings.get_or_intern(lexeme);
 	Token token                   = { .tokenType = tokenType, .fileName = fileName, .line = this.line, .string = internedLexeme };
 	this.output.push(token);
+}
+
+
+fn void Lexer.plus(Lexer* this)
+{
+	if (this.match_c('+'))
+	{
+		this.add_token(TokenType.INCREMENT);
+	}
+	else
+	{
+		this.add_token(TokenType.PLUS);
+	}
+}
+
+fn void Lexer.minus(Lexer* this)
+{
+	if (this.match_c('-'))
+	{
+		this.add_token(TokenType.DECREMENT);
+	}
+	else
+	{
+		this.add_token(TokenType.MINUS);
+	}
 }
 
 fn void Lexer.rune(Lexer* this)
@@ -382,4 +407,3 @@ fn void error_tok(Token token, String message)
 		log::errlogn("%d, at '%s' %s", token.line, token.value(), message);
 	}
 }
-

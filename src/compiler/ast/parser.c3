@@ -125,6 +125,10 @@ fn StmtIdx Parser.statement(Parser* this)
 	{
 		return this.while_statement();
 	}
+	else if (this.match(TokenType.FOR))
+	{
+		return this.for_statement();
+	}
 	else if (this.match(TokenType.RETURN))
 	{
 		return this.return_statement();
@@ -269,6 +273,40 @@ fn StmtIdx Parser.while_statement(Parser* this)
 	stmt.whileStmt = { .cond = condIdx, .body = bodyIdx };
 	return this.push_stmt_get_idx(&stmt);
 }
+
+fn StmtIdx Parser.for_statement(Parser* this)
+{
+	debug::@log_parse("for_statement at %s", this.current.value());
+	Span span = this.span_from_token(this.previous);
+
+	this.consume(TokenType.LEFT_PAREN, "Expect '(' after 'for'.");
+	StmtIdx initIdx   = NO_IDX;
+	ExprIdx condIdx   = NO_IDX;
+	ExprIdx updateIdx = NO_IDX;
+	// All three are OPTIONAL, for(;;) is an accepted infinite loop
+	if (!this.match(TokenType.SEMICOLON))
+	{
+		initIdx = this.var_declaration();
+	}
+	if (!this.match(TokenType.SEMICOLON))
+	{
+		condIdx = this.expression();
+		this.consume(TokenType.SEMICOLON, "Expected ';' after condition");
+	}
+	if (!this.check(TokenType.RIGHT_PAREN))
+	{
+		updateIdx = this.expression();
+	}
+	this.consume(TokenType.RIGHT_PAREN, "Expect ')' after for.");
+	this.consume(TokenType.LEFT_BRACE, "Expect '{' after 'for'");
+	StmtIdx bodyIdx = this.block();
+
+	Stmt stmt = { .kind = StmtKind.FOR };
+	stmt.span = span;
+	stmt.forStmt = { .init = initIdx, .cond = condIdx, .update = updateIdx, .body = bodyIdx };
+	return this.push_stmt_get_idx(&stmt);
+}
+
 
 fn StmtIdx Parser.block(Parser* this)
 {
@@ -782,6 +820,32 @@ fn ExprIdx Parser.or(Parser* this, ExprIdx lhs)
 	return index;
 }
 
+
+fn ExprIdx Parser.increment(Parser* this, ExprIdx lhs)
+{
+	debug::@log_parse("increment at %s", this.previous.value());
+	Span span      = this.span_from_token(this.previous);
+	Expr rhs       = { .kind = ExprKind.INT, .intLiteral = 1 };
+	ExprIdx rhsIdx = this.push_expr_get_idx(&rhs);
+	Expr expr      = { .kind = ExprKind.BINARY };
+	expr.span = span;
+	BinOp op;
+	switch (this.previous.tokenType)
+	{
+		case TokenType.INCREMENT: op = BinOp.ADD;
+		case TokenType.DECREMENT: op = BinOp.SUB;
+		default:                  unreachable();
+	}
+	expr.binary = { .op = op, .rhs = rhsIdx, .lhs = lhs };
+	ExprIdx incIdx = this.push_expr_get_idx(&expr);
+
+	Expr storeExpr = { .kind = ExprKind.BINARY, .span = span };
+
+	storeExpr.binary = { .op = BinOp.STORE, .rhs = incIdx, .lhs = lhs };
+	ExprIdx index = this.push_expr_get_idx(&storeExpr);
+	return index;
+}
+
 fn ExprIdx Parser.grouping(Parser* this)
 {
 	ExprIdx rhs = this.expression();
@@ -876,8 +940,8 @@ fn ExprIdx Parser.unary(Parser* this)
 	switch (opTokType)
 	{
 		case TokenType.MINUS: opType = UnOp.NEG;
-		case TokenType.BANG: opType = UnOp.NOT;
-		default: this.error("Unsupported operator");
+		case TokenType.BANG:  opType = UnOp.NOT;
+		default:              this.error("Unsupported operator");
 	}
 	Expr expr = { .kind = ExprKind.UNARY };
 	expr.span = span;
@@ -896,18 +960,18 @@ fn ExprIdx Parser.binary(Parser* this, ExprIdx lhs)
 
 	switch (operatorType)
 	{
-		case TokenType.PLUS: op = BinOp.ADD;
-		case TokenType.MINUS: op = BinOp.SUB;
-		case TokenType.STAR: op = BinOp.MUL;
-		case TokenType.SLASH: op = BinOp.DIV;
-		case TokenType.BANG_EQUAL: op = BinOp.NEQ;
-		case TokenType.EQUAL_EQUAL: op = BinOp.EQ;
-		case TokenType.GREATER: op = BinOp.GREATER;
+		case TokenType.PLUS:          op = BinOp.ADD;
+		case TokenType.MINUS:         op = BinOp.SUB;
+		case TokenType.STAR:          op = BinOp.MUL;
+		case TokenType.SLASH:         op = BinOp.DIV;
+		case TokenType.BANG_EQUAL:    op = BinOp.NEQ;
+		case TokenType.EQUAL_EQUAL:   op = BinOp.EQ;
+		case TokenType.GREATER:       op = BinOp.GREATER;
 		case TokenType.GREATER_EQUAL: op = BinOp.GREATER_EQ;
-		case TokenType.LESS: op = BinOp.LESS;
-		case TokenType.LESS_EQUAL: op = BinOp.LESS_EQ;
-		case TokenType.EQUAL: op = BinOp.STORE;
-		default: unreachable();
+		case TokenType.LESS:          op = BinOp.LESS;
+		case TokenType.LESS_EQUAL:    op = BinOp.LESS_EQ;
+		case TokenType.EQUAL:         op = BinOp.STORE;
+		default:                      unreachable();
 	}
 	Expr expr = { .kind = ExprKind.BINARY };
 	expr.span = span;
@@ -960,4 +1024,3 @@ fn ExprIdx Parser.parse_precedence(Parser* this, Precedence precedence)
 
 	return lastIdx;
 }
-

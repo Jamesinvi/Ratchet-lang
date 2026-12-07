@@ -140,13 +140,13 @@ fn MirOperand MirGenerator.lower_global_initializer(MirGenerator* this, ExprIdx 
 	Expr* expr = &this.inputAst.expressions[exprIdx];
 	switch (expr.kind)
 	{
-		case ExprKind.INT: return { .kind = MirOperandKind.IMM_INT, .immInt = expr.intLiteral };
-		case ExprKind.FLOAT: return { .kind = MirOperandKind.IMM_FLOAT, .immFloat = expr.floatLiteral };
-		case ExprKind.DOUBLE: return { .kind = MirOperandKind.IMM_DOUBLE, .immDouble = expr.doubleLiteral };
-		case ExprKind.BOOL: return { .kind = MirOperandKind.IMM_BOOL, .immBool = expr.boolLiteral };
-		case ExprKind.NULL: return { .kind = MirOperandKind.IMM_NULL, .immInt = 0 };
+		case ExprKind.INT:            return { .kind = MirOperandKind.IMM_INT, .immInt = expr.intLiteral };
+		case ExprKind.FLOAT:          return { .kind = MirOperandKind.IMM_FLOAT, .immFloat = expr.floatLiteral };
+		case ExprKind.DOUBLE:         return { .kind = MirOperandKind.IMM_DOUBLE, .immDouble = expr.doubleLiteral };
+		case ExprKind.BOOL:           return { .kind = MirOperandKind.IMM_BOOL, .immBool = expr.boolLiteral };
+		case ExprKind.NULL:           return { .kind = MirOperandKind.IMM_NULL, .immInt = 0 };
 		case ExprKind.STRING_LITERAL: return { .kind = MirOperandKind.IMM_STRING, .immString = this.inputAst.names[expr.stringLiteral] };
-		default: unreachable("Analysis should guarantee constant global initializers");
+		default:                      unreachable("Analysis should guarantee constant global initializers");
 	}
 }
 
@@ -234,21 +234,20 @@ fn void MirGenerator.lower_stmt(MirGenerator* this, StmtIdx stmtIdx)
 
 	switch (stmt.kind)
 	{
-		case StmtKind.ECHO: this.lower_echo(stmtIdx);
-		case StmtKind.DECL: this.lower_var_decl(stmtIdx);
-		case StmtKind.IF: this.lower_if(stmtIdx);
-		case StmtKind.WHILE: this.lower_while(stmtIdx);
-		case StmtKind.RETURN: this.lower_return(stmtIdx);
-		case StmtKind.BREAK: this.lower_break(stmtIdx);
+		case StmtKind.ECHO:     this.lower_echo(stmtIdx);
+		case StmtKind.DECL:     this.lower_var_decl(stmtIdx);
+		case StmtKind.IF:       this.lower_if(stmtIdx);
+		case StmtKind.WHILE:    this.lower_while(stmtIdx);
+		case StmtKind.FOR:      this.lower_for(stmtIdx);
+		case StmtKind.RETURN:   this.lower_return(stmtIdx);
+		case StmtKind.BREAK:    this.lower_break(stmtIdx);
 		case StmtKind.CONTINUE: this.lower_continue(stmtIdx);
-		case StmtKind.EXPR: this.lower_expr(stmt.exprStmt);
+		case StmtKind.EXPR:     this.lower_expr(stmt.exprStmt);
 		default:
-
 			{
 				log::errlogn("Unsupported statement %s in mir gen", stmt.kind);
 				unreachable();
 			}
-			;
 	}
 }
 
@@ -337,6 +336,112 @@ fn void MirGenerator.lower_while(MirGenerator* this, StmtIdx stmtIdx)
 		this.output.operands[targetOperandIdx].blockIdx = joinBlockIdx;
 	}
 
+	// 8. Continue after loop.
+	this.currentBlock = joinBlockIdx;
+}
+
+fn void MirGenerator.lower_for(MirGenerator* this, StmtIdx stmtIdx)
+{
+	Stmt* stmt      = &this.inputAst.statements[stmtIdx];
+	BlockStmt* body = &this.inputAst.statements[stmt.forStmt.body].blockStmt;
+
+	if (stmt.forStmt.init != parser::NO_IDX)
+	{
+		// Run initialization once before entering the condition block.
+		this.lower_stmt(stmt.forStmt.init);
+	}
+
+	// 1. Split before condition.
+	MirBlockIdx condBlockIdx = this.push_empty_block_get_idx();
+	this.terminate_current_block_with_jump(condBlockIdx);
+
+	// 2. Branch on a condition, or jump straight to body when it is omitted.
+	this.currentBlock = condBlockIdx;
+	OperandIdx bodyTargetOperandIdx;
+	OperandIdx joinTargetOperandIdx = parser::NO_IDX;
+
+	// If condition exists lower to a conditional jump
+	if (stmt.forStmt.cond != parser::NO_IDX)
+	{
+		MirOperand condOperand = this.lower_expr(stmt.forStmt.cond);
+		OperandIdx branchStart = this.operands_len();
+		this.output.operands.push(condOperand);
+		this.output.operands.push({ .kind = MirOperandKind.BLOCK, .blockIdx = NO_BLOCK }); // body, patched later
+		this.output.operands.push({ .kind = MirOperandKind.BLOCK, .blockIdx = NO_BLOCK }); // join, patched later
+		bodyTargetOperandIdx = branchStart + 1;
+		joinTargetOperandIdx = branchStart + 2;
+
+		MirTerminator branchTerm = {
+			.opCode = MirTerminatorOp.BRANCH,
+			.operandsStart = branchStart,
+			.operandsEnd = this.operands_len(),
+		};
+		this.seal_current_block();
+		this.output.blocks[condBlockIdx].terminator = this.push_terminator_get_idx(&branchTerm);
+	}
+	else
+	{
+		// If the condition doest NOT exist, jump with a non-conditional jump
+		MirTerminatorIdx jumpIdx = this.terminate_current_block_with_jump(NO_BLOCK);
+		bodyTargetOperandIdx = this.output.terminators[jumpIdx].operandsStart;
+	}
+
+	// 3. Create update only when present; otherwise continue directly to condition.
+	MirBlockIdx continueTarget = condBlockIdx;
+	if (stmt.forStmt.update != parser::NO_IDX)
+	{
+		continueTarget = this.push_empty_block_get_idx();
+		this.currentBlock = continueTarget;
+		this.lower_expr(stmt.forStmt.update);
+		this.terminate_current_block_with_jump(condBlockIdx);
+	}
+
+
+	// 4. Create body after update so their instruction ranges stay separate.
+	MirBlockIdx bodyBlockIdx = this.push_empty_block_get_idx();
+	this.currentBlock = bodyBlockIdx;
+
+
+	// Lower body with "continue" targeting update, or condition when update is absent.
+	this.currentBlock = bodyBlockIdx;
+	this.loopContexts.push({ });
+	this.loopContexts.peek_ref().breakTargets.init(&this.localAllocator);
+	this.loopContexts.peek_ref().continueTarget = continueTarget;
+	foreach (bodyStmtIdx : body.stmts)
+	{
+		// exit block if already terminated by break/continue/return etc
+		if (this.is_current_block_terminated())
+		{
+			break;
+		}
+		this.lower_stmt(bodyStmtIdx);
+	}
+
+
+	// 5. Connect normal body completion to the same target as continue.
+	if (!this.is_current_block_terminated())
+	{
+		this.terminate_current_block_with_jump(continueTarget);
+	}
+
+	// 6. Patch body entry and, when there is a condition, its false target.
+	MirBlockIdx joinBlockIdx = this.push_empty_block_get_idx();
+	this.output.operands[bodyTargetOperandIdx].blockIdx = bodyBlockIdx;
+	if (joinTargetOperandIdx != parser::NO_IDX)
+	{
+		this.output.operands[joinTargetOperandIdx].blockIdx = joinBlockIdx;
+	}
+
+	// 7. Patch every "break" jump produced while lowering this loop body.
+	MirLoopContext loopContext = this.loopContexts.pop();
+	foreach (breakTerminatorIdx : loopContext.breakTargets)
+	{
+		MirTerminator* breakTerminator = &this.output.terminators[breakTerminatorIdx];
+		assert(breakTerminator.opCode == MirTerminatorOp.JUMP);
+
+		OperandIdx targetOperandIdx = breakTerminator.operandsStart;
+		this.output.operands[targetOperandIdx].blockIdx = joinBlockIdx;
+	}
 
 	// 8. Continue after loop.
 	this.currentBlock = joinBlockIdx;
@@ -555,12 +660,12 @@ fn MirOperand MirGenerator.lower_expr(MirGenerator* this, ExprIdx exprIdx)
 
 	switch (expr.kind)
 	{
-		case ExprKind.INT: return { .kind = MirOperandKind.IMM_INT, .immInt = expr.intLiteral };
-		case ExprKind.RUNE: return { .kind = MirOperandKind.IMM_RUNE, .immRune = expr.runeLiteral };
-		case ExprKind.FLOAT: return { .kind = MirOperandKind.IMM_FLOAT, .immFloat = expr.floatLiteral };
-		case ExprKind.DOUBLE: return { .kind = MirOperandKind.IMM_DOUBLE, .immDouble = expr.doubleLiteral };
-		case ExprKind.BOOL: return { .kind = MirOperandKind.IMM_BOOL, .immBool = expr.boolLiteral };
-		case ExprKind.NULL: return { .kind = MirOperandKind.IMM_NULL, .immInt = 0 };
+		case ExprKind.INT:            return { .kind = MirOperandKind.IMM_INT, .immInt = expr.intLiteral };
+		case ExprKind.RUNE:           return { .kind = MirOperandKind.IMM_RUNE, .immRune = expr.runeLiteral };
+		case ExprKind.FLOAT:          return { .kind = MirOperandKind.IMM_FLOAT, .immFloat = expr.floatLiteral };
+		case ExprKind.DOUBLE:         return { .kind = MirOperandKind.IMM_DOUBLE, .immDouble = expr.doubleLiteral };
+		case ExprKind.BOOL:           return { .kind = MirOperandKind.IMM_BOOL, .immBool = expr.boolLiteral };
+		case ExprKind.NULL:           return { .kind = MirOperandKind.IMM_NULL, .immInt = 0 };
 		case ExprKind.STRING_LITERAL: return { .kind = MirOperandKind.IMM_STRING, .immString = this.inputAst.names[expr.stringLiteral] };
 		case ExprKind.UNARY:
 			MirOperand rhs = this.lower_expr(expr.unary.rhs);
@@ -619,7 +724,7 @@ fn MirOperand MirGenerator.lower_expr(MirGenerator* this, ExprIdx exprIdx)
 			return { .kind = MirOperandKind.REGISTER, .regId = resultReg };
 		case ExprKind.CALL: return this.lower_call(exprIdx);
 		case ExprKind.THIS: nextcase;
-		case ExprKind.VAR: return this.load_place_value(this.lower_place(exprIdx), exprIdx);
+		case ExprKind.VAR:  return this.load_place_value(this.lower_place(exprIdx), exprIdx);
 		case ExprKind.NEW:
 			// We have type which stores the whole ref type
 			// We only need 1 operand: the value to which initialize the ref
@@ -692,7 +797,6 @@ fn MirOperand MirGenerator.lower_expr(MirGenerator* this, ExprIdx exprIdx)
 				.regId = result,
 			};
 		default:
-
 			{
 				unreachable();
 			}
@@ -945,4 +1049,3 @@ fn MirOperand MirGenerator.create_operand_from_place(MirGenerator* this, MirPlac
 {
 	return { .kind = MirOperandKind.PLACE, .placeIdx = this.push_place_get_idx(&place) };
 }
-
