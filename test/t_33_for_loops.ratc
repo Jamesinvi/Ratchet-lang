@@ -1,6 +1,6 @@
 module main;
 
-// Run directly: build/Ratchet_Interpreter test/t_33_for_loops.ratc
+// Run directly: build/debug/ratchet test/t_33_for_loops.ratc
 // Success prints the check count and zero failures after FOR LOOP RESULTS.
 // A failure prints its numbered check; program() returns true on failure.
 // Initializers currently support declarations only. Invalid syntax and

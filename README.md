@@ -10,11 +10,15 @@
 
 Experimental and under active development. Coroutines are planned.
 
-See the [language documentation](docs.html), [grammar](grammar.txt), and [test programs](test/) for more detail and examples.
+See the [grammar](grammar.txt), [test programs](test/), and [compiler walkthrough](internal_docs/ratchet-compiler-walkthrough.html) for more detail and examples.
+
+Identifiers start with an ASCII letter or `_`, followed by letters, digits, or `_`. Names such as `hello_world`, `_value`, and `int2` are valid; keywords remain reserved.
+
 ## A small program
 
 ```cpp
-module main; // Every source file starts with its module declaration.
+module main;
+// Every source file starts with its module declaration.
 
 // Example function
 fn int clamp(int value, int low, int high) {
@@ -128,6 +132,8 @@ fn bool program() {
 
 ## Arrays
 
+The length passed to `new` creates that many zero-initialized elements. It is not a capacity reservation: `.add()` appends after those elements. Start with length zero when building an array entirely through `.add()`.
+
 ```cpp
 module main;
 
@@ -159,9 +165,9 @@ fn bool program() {
 
 ## Pointers
 
-Every value type `T` has both an `&` and a `*` variant, including primitives, structs, and arrays. `T&` is managed by the runtime; `T*` is manually managed by your code.
+The language design pairs runtime-managed `T&` with manually managed `T*`, including structs and arrays.
 
-Pointer support is implemented; **`free()` is still in development**. These examples show the type forms and intended cleanup:
+Pointer support is incomplete: named struct pointers and unmanaged arrays are parsed, but primitive pointer spellings such as `int*` are not currently recognized by the lexer, and **`free()` is still in development**. The table and example below illustrate the intended forms and cleanup; the example is not yet runnable:
 
 | Type | Runtime-managed | Manually managed |
 | --- | --- | --- |
@@ -194,10 +200,15 @@ fn bool program() {
 
 Each file declares its module. `use` makes names from another module available in that file; qualified names work too.
 
+Source files use the `.ratc` extension. Put the module declaration alone on the first line, with no leading whitespace or trailing comment. Module names are flat identifiers such as `std_string`; `/` and nested `::` module paths are not supported.
+
+Passing a directory to Ratchet discovers its `.ratc` files recursively. Passing a single file loads that file plus the embedded standard library. `use` resolves an already discovered module; it does not search for additional files.
+
 `example/numbers.ratc`:
 
 ```cpp
-module numbers; // Declarations in this file belong to "numbers".
+module numbers;
+// Declarations in this file belong to "numbers".
 
 fn int doubleValue(int value) {
     return value * 2;
@@ -217,7 +228,63 @@ fn bool program() {
 }
 ```
 
+## Runes and the standard library
+
+`rune` stores a Unicode value. Single-quoted literals contain one character, such as `'h'` or `'é'`; escape sequences are not currently supported in rune literals. `echo` prints a rune as a character. Rune arrays print their characters consecutively; other supported arrays print their elements in brackets. Array output currently does not append a newline.
+
+The standard library sources are embedded in the interpreter and compiled with every program. Import a module with `use std_string;`, or qualify its types as `std_string::String`. String literals do not automatically become this `String` struct.
+
+```cpp
+module main;
+use std_string;
+
+fn bool program() {
+    String greeting;
+    greeting.characters = new rune[0]&;
+    greeting.characters.add('h');
+    greeting.characters.add('i');
+
+    echo(greeting.length());  // 2
+    echo(greeting.charAt(0)); // h
+    return false;
+}
+```
+
+## Loops
+
+`while` and `for` support `break` and `continue`. A `for` initializer can declare a variable or be empty; its condition and update can also be omitted. An omitted condition is treated as true, and `continue` runs the update before checking the next iteration.
+
+```cpp
+module main;
+
+fn bool program() {
+    for (int i = 0; i < 3; i++) {
+        echo(i); // 0, 1, 2
+    }
+    return false;
+}
+```
+
+Postfix `++` and `--` update integer variables, fields, or array elements. Use them as standalone statements or `for` updates; using their result inside another expression is not currently supported. Prefix `++` and `--` are not supported.
+
 ## Build and run
 
-Coming soon....
+The current project uses C3 0.8.6. From the repository root:
+
+```sh
+mkdir -p build
+c3c build debug
+c3c run debug -- test/t_workbench.ratc
+c3c test debug
+```
+
+You can also run the built interpreter directly: `build/debug/ratchet path/to/main.ratc`, or pass a directory for a multi-file program. The debug target enables module/token dumps and the compilation trace feature.
+
+| Target | Platform | Optimization | Executable |
+| --- | --- | --- | --- |
+| `debug` | Host platform | `O0` | `build/debug/ratchet` (`ratchet.exe` on Windows) |
+| `release-macos` | macOS ARM64 | `O2` | `build/release-macos/ratchet` |
+| `release-windows` | Windows x64 | `O2` | `build/release-windows/ratchet.exe` |
+
+Build releases with `c3c build release-macos` or `c3c build release-windows`. Windows cross-compilation requires its SDK; C3 provides `c3c fetch-sdk windows` to fetch it. Linux has no dedicated release target at present. See [project.json](project.json) for the complete settings.
 

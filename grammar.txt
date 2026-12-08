@@ -1,3 +1,7 @@
+// Identifier spelling, excluding reserved keywords: [A-Za-z_][A-Za-z0-9_]*.
+// The lexer also folds attached '&'/'*' type suffixes into named-type tokens.
+// Module names are single identifiers, not filesystem or nested namespace paths.
+// Discovery requires moduleDecl alone on the first line of each .ratc file.
 program        -> sourceFile* EOP ;
 sourceFile     -> moduleDecl ( declaration | useStmt )* EOF ;
 moduleDecl     -> "module" IDENTIFIER ";" ;
@@ -23,8 +27,9 @@ baseType       -> "int"
                | "float"
                | "double"
                | "bool"
+               | "rune"
                | "null"
-               | "int&" | "float&" | "double&" | "bool&"
+               | "int&" | "float&" | "double&" | "bool&" | "rune&"
                | namedType ;
 namedType      -> IDENTIFIER ( "::" IDENTIFIER )? ( "&" | "*" )? ;
 arraySuffix    -> "[" INTEGER "]"
@@ -39,6 +44,8 @@ statement      -> echoStmt
                | ifStmt
                | whileStmt
                | forStmt
+               | breakStmt
+               | continueStmt
                | returnStmt
                | exprStmt ;
 
@@ -52,11 +59,17 @@ whileStmt      -> "while" "(" expression ")" block ;
 // The initializer is a declaration or empty; varDecl includes its semicolon.
 // An omitted condition is always true; an omitted update performs no work.
 forStmt        -> "for" "(" ( varDecl | ";" ) expression? ";" expression? ")" block ;
+// break/continue are valid only inside loops.
+breakStmt      -> "break" ";" ;
+continueStmt   -> "continue" ";" ;
 returnStmt     -> "return" expression? ";" ;
 
 // Expressions, written by precedence from lowest to highest.
 expression     -> assignment ;
-assignment     -> asExpr ( "=" asExpr )* ;
+// Postfix updates currently have assignment precedence and require a mutable
+// integer place. Use them as statements or for updates: lowering does not
+// produce a usable expression result. Prefix updates are not parsed.
+assignment     -> asExpr ( "=" asExpr | "++" | "--" )* ;
 asExpr         -> logic_or ( "as" type )* ;
 logic_or       -> logic_and ( "or" logic_and )* ;
 logic_and      -> equality ( "and" equality )* ;
@@ -74,6 +87,7 @@ primary        -> "true"
                | FLOAT
                | DOUBLE
                | STRING_LITERAL
+               | RUNE
                | IDENTIFIER ( "::" IDENTIFIER )?
                | newExpr
                | "(" expression ")" ;
@@ -85,5 +99,12 @@ newExpr        -> "new" baseType ( "{" expression "}"
 arguments      -> argument ( "," argument )* ;
 argument       -> ( "in" | "inout" )? expression ;
 
+// RUNE is one UTF-8 Unicode value enclosed in single quotes. Empty or
+// multi-character rune literals, line breaks, and escape sequences are rejected.
+// All embedded stdlib modules enter the source inventory before parsing;
+// use affects name lookup in its file, not module loading.
+
 // Not currently parsed despite older grammar entries:
 // top-level method declarations, struct literals.
+// Primitive pointer spellings (int*, float*, etc.) are not currently lexed as
+// built-in pointer types; named pointers and unmanaged arrays use the forms above.
