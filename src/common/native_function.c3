@@ -50,7 +50,7 @@ NativeCall[] nativeFunctions =
 		}
 	},
 	{
-		// array_append
+		// array_add
 		.name 			= "add",
 		.method 		= (NativeMethod)&vm::array_append,
 		.targetKind 	= CallTargetKind.NATIVE_METHOD,
@@ -71,4 +71,3 @@ NativeCall[] nativeFunctions =
 	},
 };
 // c3fmt on
-

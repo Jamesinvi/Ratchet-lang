@@ -147,17 +147,17 @@ fn RunResult Vm.execute_program(Vm* vm)
 			case BCOpCode.NEGF: vm.neg_op(inst, float);
 			case BCOpCode.NEGD: vm.neg_op(inst, double);
 			// Less
-			case BCOpCode.LESSI: vm.cmp_op(inst, int, VmCmpOp.LESS);
-			case BCOpCode.LESSF: vm.cmp_op(inst, float, VmCmpOp.LESS);
-			case BCOpCode.LESSD: vm.cmp_op(inst, double, VmCmpOp.LESS);
+			case BCOpCode.LESSI:    vm.cmp_op(inst, int, VmCmpOp.LESS);
+			case BCOpCode.LESSF:    vm.cmp_op(inst, float, VmCmpOp.LESS);
+			case BCOpCode.LESSD:    vm.cmp_op(inst, double, VmCmpOp.LESS);
 			case BCOpCode.LESSI_IM: vm.cmp_op_immediate(inst, int, VmCmpOp.LESS);
 			case BCOpCode.LESS_EQI: vm.cmp_op(inst, int, VmCmpOp.LESS_EQ);
 			case BCOpCode.LESS_EQF: vm.cmp_op(inst, float, VmCmpOp.LESS_EQ);
 			case BCOpCode.LESS_EQD: vm.cmp_op(inst, double, VmCmpOp.LESS_EQ);
 			// Greater
-			case BCOpCode.GREATERI: vm.cmp_op(inst, int, VmCmpOp.GREATER);
-			case BCOpCode.GREATERF: vm.cmp_op(inst, float, VmCmpOp.GREATER);
-			case BCOpCode.GREATERD: vm.cmp_op(inst, double, VmCmpOp.GREATER);
+			case BCOpCode.GREATERI:    vm.cmp_op(inst, int, VmCmpOp.GREATER);
+			case BCOpCode.GREATERF:    vm.cmp_op(inst, float, VmCmpOp.GREATER);
+			case BCOpCode.GREATERD:    vm.cmp_op(inst, double, VmCmpOp.GREATER);
 			case BCOpCode.GREATER_EQI: vm.cmp_op(inst, int, VmCmpOp.GREATER_EQ);
 			case BCOpCode.GREATER_EQF: vm.cmp_op(inst, float, VmCmpOp.GREATER_EQ);
 			case BCOpCode.GREATER_EQD: vm.cmp_op(inst, double, VmCmpOp.GREATER_EQ);
@@ -173,21 +173,21 @@ fn RunResult Vm.execute_program(Vm* vm)
 			case BCOpCode.NEQB: vm.cmp_op(inst, bool, VmCmpOp.NEQ);
 			// Logic
 			case BCOpCode.AND: vm.cmp_op(inst, bool, VmCmpOp.AND);
-			case BCOpCode.OR: vm.cmp_op(inst, bool, VmCmpOp.OR);
+			case BCOpCode.OR:  vm.cmp_op(inst, bool, VmCmpOp.OR);
 			// Mov
-			case BCOpCode.MOVI: vm.mov_op(inst, int);
-			case BCOpCode.MOVR: vm.mov_op(inst, uint);
-			case BCOpCode.MOVF: vm.mov_op(inst, float);
-			case BCOpCode.MOVD: vm.mov_op(inst, double);
-			case BCOpCode.MOVB: vm.mov_op(inst, bool);
-			case BCOpCode.MOV_BYTES: vm.mov_bytes(inst);
-			case BCOpCode.MOV_REF: vm.mov_op(inst, uptr);  // TODO: Managed-reference loads/stores need GC bookkeeping once GC exists
-			case BCOpCode.LOAD_BORROW: vm.load_indirect(inst);
+			case BCOpCode.MOVI:         vm.mov_op(inst, int);
+			case BCOpCode.MOVR:         vm.mov_op(inst, uint);
+			case BCOpCode.MOVF:         vm.mov_op(inst, float);
+			case BCOpCode.MOVD:         vm.mov_op(inst, double);
+			case BCOpCode.MOVB:         vm.mov_op(inst, bool);
+			case BCOpCode.MOV_BYTES:    vm.mov_bytes(inst);
+			case BCOpCode.MOV_REF:      vm.mov_op(inst, uptr); // TODO: Managed-reference loads/stores need GC bookkeeping once GC exists
+			case BCOpCode.LOAD_BORROW:  vm.load_indirect(inst);
 			case BCOpCode.STORE_BORROW: vm.store_indirect(inst);
-			case BCOpCode.LOCAL_ADDR: nextcase;
-			case BCOpCode.GLOBAL_ADDR: nextcase;
-			case BCOpCode.OFFSET_ADDR: vm.place_address(inst);
-			case BCOpCode.INDEX_ADDR: if (!vm.index_address(inst)) return RunResult.RUNTIME_ERR;
+			case BCOpCode.LOCAL_ADDR:   nextcase;
+			case BCOpCode.GLOBAL_ADDR:  nextcase;
+			case BCOpCode.OFFSET_ADDR:  vm.place_address(inst);
+			case BCOpCode.INDEX_ADDR:   if (!vm.index_address(inst)) return RunResult.RUNTIME_ERR;
 			case BCOpCode.CHECK_NONNULL:
 				if (vm.deref_indirect(inst.leftOffset) == null)
 				{
@@ -196,13 +196,13 @@ fn RunResult Vm.execute_program(Vm* vm)
 				}
 
 			// Globals. We could have typed opcodes, but for now, they're type-agnostic. Copy byte-by-byte
-			case BCOpCode.LOAD_GLOBAL: vm.load_global(inst);
+			case BCOpCode.LOAD_GLOBAL:  vm.load_global(inst);
 			case BCOpCode.STORE_GLOBAL: vm.store_global(inst);
 
 			// Add
-			case BCOpCode.ADDI: vm.bin_math_op(inst, int, VmMathOp.ADD);
-			case BCOpCode.ADDF: vm.bin_math_op(inst, float, VmMathOp.ADD);
-			case BCOpCode.ADDD: vm.bin_math_op(inst, double, VmMathOp.ADD);
+			case BCOpCode.ADDI:    vm.bin_math_op(inst, int, VmMathOp.ADD);
+			case BCOpCode.ADDF:    vm.bin_math_op(inst, float, VmMathOp.ADD);
+			case BCOpCode.ADDD:    vm.bin_math_op(inst, double, VmMathOp.ADD);
 			case BCOpCode.ADDI_IM: vm.bin_math_op_immediate(inst, int, VmMathOp.ADD);
 			// Sub
 			case BCOpCode.SUBI: vm.bin_math_op(inst, int, VmMathOp.SUB);
@@ -217,25 +217,26 @@ fn RunResult Vm.execute_program(Vm* vm)
 			case BCOpCode.DIVF: vm.bin_math_op(inst, float, VmMathOp.DIV);
 			case BCOpCode.DIVD: vm.bin_math_op(inst, double, VmMathOp.DIV);
 			// Echo
-			case BCOpCode.ECHOI: vm.echo(inst, int);
-			case BCOpCode.ECHOF: vm.echo(inst, float);
-			case BCOpCode.ECHOD: vm.echo(inst, double);
-			case BCOpCode.ECHOB: vm.echo(inst, bool);
+			case BCOpCode.ECHOI:    vm.echo(inst, int);
+			case BCOpCode.ECHOF:    vm.echo(inst, float);
+			case BCOpCode.ECHOD:    vm.echo(inst, double);
+			case BCOpCode.ECHOB:    vm.echo(inst, bool);
 			case BCOpCode.ECHO_REF: vm.echo(inst, uptr);
-			case BCOpCode.ECHOS: vm.echo_string(inst);
+			case BCOpCode.ECHOS:    vm.echo_string(inst);
+			case BCOpCode.ECHO_ARR: vm.echo_array(inst);
 			case BCOpCode.ECHOR:
 				Char32* val = (Char32*)&vm.stack[vm.frame.base + inst.leftOffset];
 				io::fprintfn(vm.output, "%c", *val);
 
 			// Allocation
-			case BCOpCode.ALLOC_GC: vm.alloc_gc(inst);
+			case BCOpCode.ALLOC_GC:    vm.alloc_gc(inst);
 			case BCOpCode.ALLOC_ARRAY: vm.alloc_array(inst);
 			// Control flow
 			case BCOpCode.BRANCH_IF_FALSE: vm.branch_if_false(inst);
-			case BCOpCode.JUMP: vm.jump(inst);
-			case BCOpCode.CALL: vm.call(inst);
-			case BCOpCode.CALL_NATIVE: vm.call_native(inst);
-			case BCOpCode.RETURN: vm.execute_return(inst);
+			case BCOpCode.JUMP:            vm.jump(inst);
+			case BCOpCode.CALL:            vm.call(inst);
+			case BCOpCode.CALL_NATIVE:     vm.call_native(inst);
+			case BCOpCode.RETURN:          vm.execute_return(inst);
 			default:
 				log::errlog("%s not currently supported", inst.opCode);
 				return RunResult.RUNTIME_ERR;
@@ -252,10 +253,10 @@ fn void Vm.place_address(Vm* vm, BCInstruction* inst)
 	// get the pointer stored in frame.base + leftOffset (+ option index) in either local or global memory
 	switch (inst.opCode)
 	{
-		case BCOpCode.LOCAL_ADDR: address = &vm.stack[vm.frame.base + inst.leftOffset];
+		case BCOpCode.LOCAL_ADDR:  address = &vm.stack[vm.frame.base + inst.leftOffset];
 		case BCOpCode.GLOBAL_ADDR: address = &vm.globalMemory[inst.leftOffset];
 		case BCOpCode.OFFSET_ADDR: address = (Byte*)vm.deref_indirect(inst.leftOffset) + inst.immInt;
-		default: unreachable();
+		default:                   unreachable();
 	}
 	// then store it at destOffset
 	*(uptr*)&vm.stack[vm.frame.base + inst.destOffset] = (uptr)address;
@@ -290,34 +291,6 @@ fn bool Vm.index_address(Vm* vm, BCInstruction* inst)
 	// store at destOffset the address we found at: bufferStart + (index * sizeof(element))
 	*(uptr*)&vm.stack[vm.frame.base + inst.destOffset] = (uptr)(data + (sz)index * elementType.size());
 	return true;
-}
-
-macro Vm.echo(Vm* vm, BCInstruction* inst, $Type)
-{
-	// c3fmt off
-	// use the vm output stream. stdout by default
-	$if $Type == uptr:
-    	TypeInfo pointeeType = (&vm.program.typeInfoTable[inst.typeInfoIdx]).pointee_type();
-		switch (pointeeType.type)
-		{
-			case ValueType.INT:		vm.print_value_from_heap(inst.leftOffset, int);
-			case ValueType.FLOAT:	vm.print_value_from_heap(inst.leftOffset, float);
-			case ValueType.DOUBLE:	vm.print_value_from_heap(inst.leftOffset, double);
-			case ValueType.BOOL:	vm.print_value_from_heap(inst.leftOffset, bool);
-			default:				unreachable();
-		}
-	$else		
-		$Type* val = ($Type*)&vm.stack[vm.frame.base + inst.leftOffset];
-    	io::fprintfn(vm.output, "%s", *val);
-	$endif
-	// c3fmt on
-}
-
-fn void Vm.echo_string(Vm* vm, BCInstruction* inst) @inline
-{
-	StringIdx* stringIdx = (StringIdx*)&vm.stack[vm.frame.base + inst.leftOffset];
-	// use the vm output stream. stdout by default
-	io::fprintfn(vm.output, "%s", vm.program.strings[*stringIdx]);
 }
 
 fn void Vm.load_indirect(Vm* vm, BCInstruction* inst) @inline
@@ -692,4 +665,3 @@ fn void Vm.execute_return(Vm* vm, BCInstruction* inst)
 		vm.instructionPtr = returnPtr;
 	}
 }
-

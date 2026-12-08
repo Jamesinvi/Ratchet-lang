@@ -131,13 +131,13 @@ fn void BCGenerator.write_global_initial_value(BCGenerator* this, MirGlobal* glo
 	Byte* destination = &this.bcOutput.globalInitialData[offset];
 	switch (global.initialValue.kind)
 	{
-		case MirOperandKind.IMM_INT: *(int*)destination = global.initialValue.immInt;
-		case MirOperandKind.IMM_FLOAT: *(float*)destination = global.initialValue.immFloat;
+		case MirOperandKind.IMM_INT:    *(int*)destination = global.initialValue.immInt;
+		case MirOperandKind.IMM_FLOAT:  *(float*)destination = global.initialValue.immFloat;
 		case MirOperandKind.IMM_DOUBLE: *(double*)destination = global.initialValue.immDouble;
-		case MirOperandKind.IMM_BOOL: *(bool*)destination = global.initialValue.immBool;
+		case MirOperandKind.IMM_BOOL:   *(bool*)destination = global.initialValue.immBool;
 		case MirOperandKind.IMM_STRING: *(StringIdx*)destination = this.push_string_imm_get_idx(global.initialValue.immString.text());
-		case MirOperandKind.IMM_NULL: return;
-		default: unreachable("Unsupported static global initializer %s", global.initialValue.kind);
+		case MirOperandKind.IMM_NULL:   return;
+		default:                        unreachable("Unsupported static global initializer %s", global.initialValue.kind);
 	}
 }
 
@@ -178,31 +178,31 @@ fn BCBlockIdx BCGenerator.lower_block(BCGenerator* this, MirBlock* mirBlock, BCF
 		debug::@log_bytecode("lowering %s | type: %s", mirInstruction.opCode, mirInstruction.type.type);
 		switch (mirInstruction.opCode)
 		{
-			case MirOpCode.EQ: this.lower_cmp_op(BCOpCodeCategory.EQ, mirInstruction);
-			case MirOpCode.NEQ: this.lower_cmp_op(BCOpCodeCategory.NEQ, mirInstruction);
-			case MirOpCode.LESS: this.lower_cmp_op(BCOpCodeCategory.LESS, mirInstruction);
-			case MirOpCode.LESS_EQ: this.lower_cmp_op(BCOpCodeCategory.LESS_EQ, mirInstruction);
-			case MirOpCode.GREATER: this.lower_cmp_op(BCOpCodeCategory.GREATER, mirInstruction);
-			case MirOpCode.GREATER_EQ: this.lower_cmp_op(BCOpCodeCategory.GREATER_EQ, mirInstruction);
-			case MirOpCode.AND: this.lower_cmp_op(BCOpCodeCategory.AND, mirInstruction);
-			case MirOpCode.OR: this.lower_cmp_op(BCOpCodeCategory.OR, mirInstruction);
-			case MirOpCode.ADD: this.lower_math_op(BCOpCodeCategory.ADD, mirInstruction);
-			case MirOpCode.SUB: this.lower_math_op(BCOpCodeCategory.SUB, mirInstruction);
-			case MirOpCode.NEG: this.lower_negate(mirInstruction);
-			case MirOpCode.MUL: this.lower_math_op(BCOpCodeCategory.MUL, mirInstruction);
-			case MirOpCode.DIV: this.lower_math_op(BCOpCodeCategory.DIV, mirInstruction);
-			case MirOpCode.ECHO: this.lower_echo(mirInstruction);
-			case MirOpCode.ALLOC_GC: this.lower_alloc(mirInstruction, true);
-			case MirOpCode.ALLOC_ARRAY: this.lower_alloc_array(mirInstruction);
-			case MirOpCode.LOAD: this.lower_load(mirInstruction);
-			case MirOpCode.ADDR: this.lower_address(mirInstruction);
-			case MirOpCode.INDEX_ADDR: this.lower_index_address(mirInstruction);
+			case MirOpCode.EQ:            this.lower_cmp_op(BCOpCodeCategory.EQ, mirInstruction);
+			case MirOpCode.NEQ:           this.lower_cmp_op(BCOpCodeCategory.NEQ, mirInstruction);
+			case MirOpCode.LESS:          this.lower_cmp_op(BCOpCodeCategory.LESS, mirInstruction);
+			case MirOpCode.LESS_EQ:       this.lower_cmp_op(BCOpCodeCategory.LESS_EQ, mirInstruction);
+			case MirOpCode.GREATER:       this.lower_cmp_op(BCOpCodeCategory.GREATER, mirInstruction);
+			case MirOpCode.GREATER_EQ:    this.lower_cmp_op(BCOpCodeCategory.GREATER_EQ, mirInstruction);
+			case MirOpCode.AND:           this.lower_cmp_op(BCOpCodeCategory.AND, mirInstruction);
+			case MirOpCode.OR:            this.lower_cmp_op(BCOpCodeCategory.OR, mirInstruction);
+			case MirOpCode.ADD:           this.lower_math_op(BCOpCodeCategory.ADD, mirInstruction);
+			case MirOpCode.SUB:           this.lower_math_op(BCOpCodeCategory.SUB, mirInstruction);
+			case MirOpCode.NEG:           this.lower_negate(mirInstruction);
+			case MirOpCode.MUL:           this.lower_math_op(BCOpCodeCategory.MUL, mirInstruction);
+			case MirOpCode.DIV:           this.lower_math_op(BCOpCodeCategory.DIV, mirInstruction);
+			case MirOpCode.ECHO:          this.lower_echo(mirInstruction);
+			case MirOpCode.ALLOC_GC:      this.lower_alloc(mirInstruction, true);
+			case MirOpCode.ALLOC_ARRAY:   this.lower_alloc_array(mirInstruction);
+			case MirOpCode.LOAD:          this.lower_load(mirInstruction);
+			case MirOpCode.ADDR:          this.lower_address(mirInstruction);
+			case MirOpCode.INDEX_ADDR:    this.lower_index_address(mirInstruction);
 			case MirOpCode.CHECK_NONNULL: this.lower_check_nonnull(mirInstruction);
-			case MirOpCode.STORE: this.lower_store(mirInstruction);
-			case MirOpCode.CALL: this.lower_call(mirInstruction);
-			case MirOpCode.AS: this.lower_cast(mirInstruction);
-			case MirOpCode.ZERO_BYTES: this.lower_zero_bytes(mirInstruction);
-			default: unreachable("Instruction \"%s\" is unsupported by compiler", mirInstruction.opCode);
+			case MirOpCode.STORE:         this.lower_store(mirInstruction);
+			case MirOpCode.CALL:          this.lower_call(mirInstruction);
+			case MirOpCode.AS:            this.lower_cast(mirInstruction);
+			case MirOpCode.ZERO_BYTES:    this.lower_zero_bytes(mirInstruction);
+			default:                      unreachable("Instruction \"%s\" is unsupported by compiler", mirInstruction.opCode);
 		}
 	}
 	BCBlock block = { .instructionsStart = instructionsLenBeforeLower, .instructionsEnd = this.instructions_len() };
@@ -425,7 +425,7 @@ fn void BCGenerator.lower_echo(BCGenerator* this, MirInstruction* mirInstruction
 	short leftOffset     = this.bind_operand_get_offset(left, mirInstruction.type);
 	BCOpCode finalOpCode = select_echo_op_code(mirInstruction.type);
 	TypeInfo typeInfo    = { .structTypeIndex = common::NOT_STRUCT, .arraySize = common::NO_LENGTH };
-	if (finalOpCode == BCOpCode.ECHO_REF)
+	if (finalOpCode == BCOpCode.ECHO_REF || finalOpCode == BCOpCode.ECHO_ARR)
 	{
 		typeInfo = mirInstruction.type;
 	}
@@ -443,25 +443,27 @@ fn void BCGenerator.lower_echo(BCGenerator* this, MirInstruction* mirInstruction
 
 fn void BCGenerator.lower_negate(BCGenerator* this, MirInstruction* mirInstruction)
 {
-	MirOperand source = this.mirInput.operands[mirInstruction.operandsStart];
+	MirOperand source  = this.mirInput.operands[mirInstruction.operandsStart];
 	short sourceOffset = this.bind_operand_get_offset(source, mirInstruction.type);
-	short destOffset = this.bind_mir_register_get_offset(mirInstruction.result, mirInstruction.type);
+	short destOffset   = this.bind_mir_register_get_offset(mirInstruction.result, mirInstruction.type);
 	BCOpCode opCode;
 	switch (mirInstruction.type.type)
 	{
-		case ValueType.INT: opCode = BCOpCode.NEGI;
-		case ValueType.FLOAT: opCode = BCOpCode.NEGF;
+		case ValueType.INT:    opCode = BCOpCode.NEGI;
+		case ValueType.FLOAT:  opCode = BCOpCode.NEGF;
 		case ValueType.DOUBLE: opCode = BCOpCode.NEGD;
-		default: unreachable();
+		default:               unreachable();
 	}
 	// Unary instructions read leftOffset and write destOffset; there is no right operand.
-	this.bcOutput.instructions.push({
-		.opCode = opCode,
-		.destOffset = destOffset,
-		.leftOffset = sourceOffset,
-		.rightOffset = runtime::NO_OFFSET,
-		.immKind = BCOperandKind.INVALID,
-	});
+	this.bcOutput.instructions.push(
+		{
+			.opCode = opCode,
+			.destOffset = destOffset,
+			.leftOffset = sourceOffset,
+			.rightOffset = runtime::NO_OFFSET,
+			.immKind = BCOperandKind.INVALID,
+		}
+	);
 }
 
 fn void BCGenerator.lower_math_op(BCGenerator* this, BCOpCodeCategory opCodeCategory, MirInstruction* mirInstruction)
@@ -570,7 +572,6 @@ fn void BCGenerator.lower_terminator(BCGenerator* this, MirTerminatorIdx termina
 	switch (term.opCode)
 	{
 		case MirTerminatorOp.RETURN:
-
 			{
 				if (term.operandsStart < term.operandsEnd)
 				{
@@ -589,7 +590,6 @@ fn void BCGenerator.lower_terminator(BCGenerator* this, MirTerminatorIdx termina
 				this.bcOutput.instructions.push(instruction);
 			}
 		case MirTerminatorOp.BRANCH:
-
 			{
 				MirOperand condition   = this.mirInput.operands[term.operandsStart];
 				MirBlockIdx ifBlock    = this.mirInput.operands[(sz)term.operandsStart + 1].blockIdx;
@@ -620,7 +620,6 @@ fn void BCGenerator.lower_terminator(BCGenerator* this, MirTerminatorIdx termina
 				this.bcOutput.instructions.push(thenInstruction);
 			}
 		case MirTerminatorOp.JUMP:
-
 			{
 				MirBlockIdx destBlock = this.mirInput.operands[term.operandsStart].blockIdx;
 				BCInstruction instruction = {
@@ -634,7 +633,6 @@ fn void BCGenerator.lower_terminator(BCGenerator* this, MirTerminatorIdx termina
 				this.bcOutput.instructions.push(instruction);
 			}
 		default:
-
 			{
 				log::errlogn("Unsupported op %s", term.opCode);
 				this.hadError = true;
@@ -742,4 +740,3 @@ fn void BCGenerator.lower_call(BCGenerator* this, MirInstruction* mirInstruction
 	};
 	this.push_instruction_get_idx(&instruction);
 }
-

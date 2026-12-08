@@ -155,6 +155,6 @@ fn void report_compilation_time(Time timeAtStart, bool silent = false)
 	if (!silent)
 	{
 		log::log("Compilation took: ");
-		log::log("%s", durationNano);
+		log::logn("%s", durationNano);
 	}
 }

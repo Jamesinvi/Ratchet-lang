@@ -303,7 +303,7 @@ fn short BCGenerator.bind_operand_get_offset(BCGenerator* this, MirOperand opera
 
 fn bool is_immediate(MirOperand operand)
 {
-	return operand.kind == MirOperandKind.IMM_BOOL || operand.kind == IMM_DOUBLE || operand.kind == IMM_FLOAT || operand.kind == IMM_STRING || operand.kind == IMM_INT;
+	return operand.kind == MirOperandKind.IMM_BOOL || operand.kind == IMM_DOUBLE || operand.kind == IMM_FLOAT || operand.kind == IMM_STRING || operand.kind == IMM_RUNE || operand.kind == IMM_INT;
 }
 
 <*
@@ -396,24 +396,23 @@ fn TypeInfo BCGenerator.get_type_from_operand(BCGenerator* this, MirOperand* ope
 	switch (operand.kind)
 	{
 		case MirOperandKind.REGISTER:
-
 			{
 				TypeInfo type = this.mirRegToType[operand.regId];
 				// This ensures we have already bound the operand to a proper type
 				assert(type.type != ValueType.NULL || type.refToType != ValueType.NULL);
 				return type;
 			}
-		case MirOperandKind.IMM_INT: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.INT, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
-		case MirOperandKind.IMM_RUNE: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.RUNE, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
-		case MirOperandKind.IMM_FLOAT: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.FLOAT, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
+		case MirOperandKind.IMM_INT:    return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.INT, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
+		case MirOperandKind.IMM_RUNE:   return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.RUNE, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
+		case MirOperandKind.IMM_FLOAT:  return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.FLOAT, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
 		case MirOperandKind.IMM_DOUBLE: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.DOUBLE, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
-		case MirOperandKind.IMM_BOOL: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.BOOL, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
-		case MirOperandKind.IMM_NULL: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.NULL, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
+		case MirOperandKind.IMM_BOOL:   return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.BOOL, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
+		case MirOperandKind.IMM_NULL:   return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.NULL, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
 		case MirOperandKind.IMM_STRING: return { .structTypeIndex = common::NOT_STRUCT, .type = ValueType.STRING_LITERAL, .refToType = ValueType.NULL, .arraySize = common::NO_LENGTH };
-		case MirOperandKind.PLACE: return this.mirInput.places[operand.placeIdx].type;
-		case MirOperandKind.BLOCK: unreachable();
-		case MirOperandKind.FUNCTION: unreachable();
-		case MirOperandKind.INVALID: unreachable();
+		case MirOperandKind.PLACE:      return this.mirInput.places[operand.placeIdx].type;
+		case MirOperandKind.BLOCK:      unreachable();
+		case MirOperandKind.FUNCTION:   unreachable();
+		case MirOperandKind.INVALID:    unreachable();
 	}
 }
 
@@ -430,18 +429,17 @@ fn BCOpCode select_mov_op_code(TypeInfo typeInfo, ushort* byteCount)
 	*byteCount = 0;
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.MOVI;
-		case ValueType.RUNE: return BCOpCode.MOVR;
-		case ValueType.FLOAT: return BCOpCode.MOVF;
-		case ValueType.DOUBLE: return BCOpCode.MOVD;
-		case ValueType.BOOL: return BCOpCode.MOVB;
-		case ValueType.REF: return BCOpCode.MOV_REF;
-		case ValueType.PTR: return BCOpCode.MOV_REF;
-		case ValueType.ARR_REF_GC: return BCOpCode.MOV_REF;
+		case ValueType.INT:          return BCOpCode.MOVI;
+		case ValueType.RUNE:         return BCOpCode.MOVR;
+		case ValueType.FLOAT:        return BCOpCode.MOVF;
+		case ValueType.DOUBLE:       return BCOpCode.MOVD;
+		case ValueType.BOOL:         return BCOpCode.MOVB;
+		case ValueType.REF:          return BCOpCode.MOV_REF;
+		case ValueType.PTR:          return BCOpCode.MOV_REF;
+		case ValueType.ARR_REF_GC:   return BCOpCode.MOV_REF;
 		case ValueType.ARR_REF_NOGC: return BCOpCode.MOV_REF;
-		case ValueType.ARR_INLINE: nextcase;  // inline arrays move the whole block like structs
+		case ValueType.ARR_INLINE:   nextcase; // inline arrays move the whole block like structs
 		case ValueType.STRUCT:
-
 			{
 				*byteCount = (ushort)typeInfo.size();
 				return BCOpCode.MOV_BYTES;
@@ -460,7 +458,7 @@ fn BCOpCode select_math_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCatego
 		case BCOpCodeCategory.SUB: return select_sub_op_code(typeInfo, opCodeCategory);
 		case BCOpCodeCategory.MUL: return select_mul_op_code(typeInfo, opCodeCategory);
 		case BCOpCodeCategory.DIV: return select_div_op_code(typeInfo, opCodeCategory);
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:                   log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -469,15 +467,15 @@ fn BCOpCode select_cmp_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCategor
 {
 	switch (opCodeCategory)
 	{
-		case BCOpCodeCategory.EQ: return select_eq_op_code(typeInfo, opCodeCategory);
-		case BCOpCodeCategory.NEQ: return select_neq_op_code(typeInfo, opCodeCategory);
-		case BCOpCodeCategory.LESS: return select_less_op_code(typeInfo, opCodeCategory);
-		case BCOpCodeCategory.LESS_EQ: return select_less_eq_op_code(typeInfo, opCodeCategory);
-		case BCOpCodeCategory.GREATER: return select_grter_op_code(typeInfo, opCodeCategory);
+		case BCOpCodeCategory.EQ:         return select_eq_op_code(typeInfo, opCodeCategory);
+		case BCOpCodeCategory.NEQ:        return select_neq_op_code(typeInfo, opCodeCategory);
+		case BCOpCodeCategory.LESS:       return select_less_op_code(typeInfo, opCodeCategory);
+		case BCOpCodeCategory.LESS_EQ:    return select_less_eq_op_code(typeInfo, opCodeCategory);
+		case BCOpCodeCategory.GREATER:    return select_grter_op_code(typeInfo, opCodeCategory);
 		case BCOpCodeCategory.GREATER_EQ: return select_grter_eq_op_code(typeInfo, opCodeCategory);
-		case BCOpCodeCategory.AND: return BCOpCode.AND;
-		case BCOpCodeCategory.OR: return BCOpCode.OR;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		case BCOpCodeCategory.AND:        return BCOpCode.AND;
+		case BCOpCodeCategory.OR:         return BCOpCode.OR;
+		default:                          log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -487,10 +485,10 @@ fn BCOpCode select_add_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCategor
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.ADDI;
-		case ValueType.FLOAT: return BCOpCode.ADDF;
+		case ValueType.INT:    return BCOpCode.ADDI;
+		case ValueType.FLOAT:  return BCOpCode.ADDF;
 		case ValueType.DOUBLE: return BCOpCode.ADDD;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -499,11 +497,11 @@ fn BCOpCode select_eq_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCategory
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.EQI;
-		case ValueType.FLOAT: return BCOpCode.EQF;
+		case ValueType.INT:    return BCOpCode.EQI;
+		case ValueType.FLOAT:  return BCOpCode.EQF;
 		case ValueType.DOUBLE: return BCOpCode.EQD;
-		case ValueType.BOOL: return BCOpCode.EQB;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		case ValueType.BOOL:   return BCOpCode.EQB;
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -513,11 +511,11 @@ fn BCOpCode select_neq_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCategor
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.NEQI;
-		case ValueType.FLOAT: return BCOpCode.NEQF;
+		case ValueType.INT:    return BCOpCode.NEQI;
+		case ValueType.FLOAT:  return BCOpCode.NEQF;
 		case ValueType.DOUBLE: return BCOpCode.NEQD;
-		case ValueType.BOOL: return BCOpCode.NEQB;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		case ValueType.BOOL:   return BCOpCode.NEQB;
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -526,10 +524,10 @@ fn BCOpCode select_less_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCatego
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.LESSI;
-		case ValueType.FLOAT: return BCOpCode.LESSF;
+		case ValueType.INT:    return BCOpCode.LESSI;
+		case ValueType.FLOAT:  return BCOpCode.LESSF;
 		case ValueType.DOUBLE: return BCOpCode.LESSD;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -538,10 +536,10 @@ fn BCOpCode select_less_eq_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCat
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.LESS_EQI;
-		case ValueType.FLOAT: return BCOpCode.LESS_EQF;
+		case ValueType.INT:    return BCOpCode.LESS_EQI;
+		case ValueType.FLOAT:  return BCOpCode.LESS_EQF;
 		case ValueType.DOUBLE: return BCOpCode.LESS_EQD;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -550,10 +548,10 @@ fn BCOpCode select_grter_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCateg
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.GREATERI;
-		case ValueType.FLOAT: return BCOpCode.GREATERF;
+		case ValueType.INT:    return BCOpCode.GREATERI;
+		case ValueType.FLOAT:  return BCOpCode.GREATERF;
 		case ValueType.DOUBLE: return BCOpCode.GREATERD;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -562,10 +560,10 @@ fn BCOpCode select_grter_eq_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCa
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.GREATER_EQI;
-		case ValueType.FLOAT: return BCOpCode.GREATER_EQF;
+		case ValueType.INT:    return BCOpCode.GREATER_EQI;
+		case ValueType.FLOAT:  return BCOpCode.GREATER_EQF;
 		case ValueType.DOUBLE: return BCOpCode.GREATER_EQD;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -575,10 +573,10 @@ fn BCOpCode select_sub_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCategor
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.SUBI;
-		case ValueType.FLOAT: return BCOpCode.SUBF;
+		case ValueType.INT:    return BCOpCode.SUBI;
+		case ValueType.FLOAT:  return BCOpCode.SUBF;
 		case ValueType.DOUBLE: return BCOpCode.SUBD;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -587,10 +585,10 @@ fn BCOpCode select_mul_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCategor
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.MULI;
-		case ValueType.FLOAT: return BCOpCode.MULF;
+		case ValueType.INT:    return BCOpCode.MULI;
+		case ValueType.FLOAT:  return BCOpCode.MULF;
 		case ValueType.DOUBLE: return BCOpCode.MULD;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -599,10 +597,10 @@ fn BCOpCode select_div_op_code(TypeInfo typeInfo, BCOpCodeCategory opCodeCategor
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.DIVI;
-		case ValueType.FLOAT: return BCOpCode.DIVF;
+		case ValueType.INT:    return BCOpCode.DIVI;
+		case ValueType.FLOAT:  return BCOpCode.DIVF;
 		case ValueType.DOUBLE: return BCOpCode.DIVD;
-		default: log::errlogn("Unsupported %s operation", opCodeCategory);
+		default:               log::errlogn("Unsupported %s operation", opCodeCategory);
 	}
 	unreachable();
 }
@@ -611,14 +609,17 @@ fn BCOpCode select_echo_op_code(TypeInfo typeInfo)
 {
 	switch (typeInfo.type)
 	{
-		case ValueType.INT: return BCOpCode.ECHOI;
-		case ValueType.RUNE: return BCOpCode.ECHOR;
-		case ValueType.FLOAT: return BCOpCode.ECHOF;
-		case ValueType.DOUBLE: return BCOpCode.ECHOD;
-		case ValueType.BOOL: return BCOpCode.ECHOB;
+		case ValueType.INT:            return BCOpCode.ECHOI;
+		case ValueType.RUNE:           return BCOpCode.ECHOR;
+		case ValueType.FLOAT:          return BCOpCode.ECHOF;
+		case ValueType.DOUBLE:         return BCOpCode.ECHOD;
+		case ValueType.BOOL:           return BCOpCode.ECHOB;
 		case ValueType.STRING_LITERAL: return BCOpCode.ECHOS;
-		case ValueType.REF: return BCOpCode.ECHO_REF;
-		default: log::errlogn("Unsupported echo %s operation", typeInfo.type);
+		case ValueType.REF:            return BCOpCode.ECHO_REF;
+		case ValueType.ARR_INLINE:     return BCOpCode.ECHO_ARR;
+		case ValueType.ARR_REF_GC:     return BCOpCode.ECHO_ARR;
+		case ValueType.ARR_REF_NOGC:   return BCOpCode.ECHO_ARR;
+		default:                       log::errlogn("Unsupported echo %s operation", typeInfo.type);
 	}
 	unreachable();
 }
@@ -630,28 +631,28 @@ fn BCCastKind select_cast_kind(TypeInfo src, TypeInfo target)
 		case ValueType.INT:
 			switch (target.type)
 			{
-				case ValueType.INT: return BCCastKind.IDENTITY;
-				case ValueType.FLOAT: return BCCastKind.INT_TO_FLOAT;
+				case ValueType.INT:    return BCCastKind.IDENTITY;
+				case ValueType.FLOAT:  return BCCastKind.INT_TO_FLOAT;
 				case ValueType.DOUBLE: return BCCastKind.INT_TO_DOUBLE;
-				default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
+				default:               log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
 			}
 			unreachable();
 		case ValueType.FLOAT:
 			switch (target.type)
 			{
-				case ValueType.INT: return BCCastKind.FLOAT_TO_INT;
-				case ValueType.FLOAT: return BCCastKind.IDENTITY;
+				case ValueType.INT:    return BCCastKind.FLOAT_TO_INT;
+				case ValueType.FLOAT:  return BCCastKind.IDENTITY;
 				case ValueType.DOUBLE: return BCCastKind.FLOAT_TO_DOUBLE;
-				default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
+				default:               log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
 			}
 			unreachable();
 		case ValueType.DOUBLE:
 			switch (target.type)
 			{
-				case ValueType.INT: return BCCastKind.DOUBLE_TO_INT;
-				case ValueType.FLOAT: return BCCastKind.DOUBLE_TO_FLOAT;
+				case ValueType.INT:    return BCCastKind.DOUBLE_TO_INT;
+				case ValueType.FLOAT:  return BCCastKind.DOUBLE_TO_FLOAT;
 				case ValueType.DOUBLE: return BCCastKind.IDENTITY;
-				default: log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
+				default:               log::errlogn("Unsupported cast operation (%s to %s)", src.type, target.type);
 			}
 			unreachable();
 
@@ -660,4 +661,3 @@ fn BCCastKind select_cast_kind(TypeInfo src, TypeInfo target)
 			unreachable();
 	}
 }
-

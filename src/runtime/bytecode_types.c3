@@ -99,6 +99,7 @@ enum BCOpCode : char (String asStr)
 	ECHOB           { "echo____b" },
 	ECHOS           { "echo____s" },
 	ECHO_REF        { "echo__ref" },
+	ECHO_ARR        { "echo__arr" },
 	CAST            { "cast_____" },
 	ALLOC_GC        { "alloc__gc" },
 	ALLOC_ARRAY     { "alloc_arr" },
@@ -404,11 +405,11 @@ fn void BCProgram.print_immediate(BCProgram* this, BCInstruction inst)
 {
 	switch (inst.immKind)
 	{
-		case BCOperandKind.IMM_RUNE: log::log("%c", inst.immRune);
-		case BCOperandKind.IMM_INT: log::log("%s", inst.immInt);
-		case BCOperandKind.IMM_FLOAT: log::log("%s", inst.immFloat);
+		case BCOperandKind.IMM_RUNE:   log::log("%c", inst.immRune);
+		case BCOperandKind.IMM_INT:    log::log("%s", inst.immInt);
+		case BCOperandKind.IMM_FLOAT:  log::log("%s", inst.immFloat);
 		case BCOperandKind.IMM_DOUBLE: log::log("%s", inst.immDouble);
-		case BCOperandKind.IMM_BOOL: log::log("%s", inst.immBool);
+		case BCOperandKind.IMM_BOOL:   log::log("%s", inst.immBool);
 		case BCOperandKind.IMM_STRING: log::log("%s", this.strings[inst.immStringIdx]);
 		case BCOperandKind.FUNCTION:
 			if (inst.opCode == BCOpCode.CALL_NATIVE)
@@ -419,9 +420,9 @@ fn void BCProgram.print_immediate(BCProgram* this, BCInstruction inst)
 			{
 				log::log("function_%s", this.callInfos[inst.callInfoIdx].calleeIdx);
 			}
-		case BCOperandKind.IMM_NULL: log::log("null");
-		case BCOperandKind.BLOCK: log::log("block_%s", inst.blockToJumpTo);
-		case BCOperandKind.SIZE: log::log("move %s bytes", inst.byteCount);
+		case BCOperandKind.IMM_NULL:  log::log("null");
+		case BCOperandKind.BLOCK:     log::log("block_%s", inst.blockToJumpTo);
+		case BCOperandKind.SIZE:      log::log("move %s bytes", inst.byteCount);
 		case BCOperandKind.CAST_TYPE: log::log("| cast: %s", inst.castKind.asStr);
 		case BCOperandKind.TYPE_INFO:
 			TypeInfo* typeInfo = &this.typeInfoTable[inst.typeInfoIdx];
@@ -443,4 +444,3 @@ fn void BCProgram.print_call_info(BCProgram* this, BCCallInfo callInfo)
 		log::log(" | type: %s)", this.callArgs[i].type);
 	}
 }
-

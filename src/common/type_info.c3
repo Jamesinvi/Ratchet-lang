@@ -67,19 +67,19 @@ fn ushort TypeInfo.size(TypeInfo* this)
 {
 	switch (this.type)
 	{
-		case ValueType.INT: return int::size;
-		case ValueType.FLOAT: return float::size;
-		case ValueType.DOUBLE: return double::size;
-		case ValueType.BOOL: return bool::size;
-		case ValueType.RUNE: return int::size;
+		case ValueType.INT:            return int::size;
+		case ValueType.FLOAT:          return float::size;
+		case ValueType.DOUBLE:         return double::size;
+		case ValueType.BOOL:           return bool::size;
+		case ValueType.RUNE:           return uint::size;
 		case ValueType.STRING_LITERAL: return StringIdx::size;
-		case ValueType.REF: nextcase;
-		case ValueType.PTR: return uptr::size;
-		case ValueType.STRUCT: return globals::structTypes[this.structTypeIndex].sizeInBytes;
-		case ValueType.ARR_INLINE: return this.element_type().size() * (ushort)this.arraySize;  // sizeof(element) * array length
-		case ValueType.ARR_REF_GC: nextcase;
-		case ValueType.ARR_REF_NOGC: return uptr::size;
-		default: unreachable();
+		case ValueType.REF:            nextcase;
+		case ValueType.PTR:            return uptr::size;
+		case ValueType.STRUCT:         return globals::structTypes[this.structTypeIndex].sizeInBytes;
+		case ValueType.ARR_INLINE:     return this.element_type().size() * (ushort)this.arraySize; // sizeof(element) * array length
+		case ValueType.ARR_REF_GC:     nextcase;
+		case ValueType.ARR_REF_NOGC:   return uptr::size;
+		default:                       unreachable();
 	}
 }
 
@@ -87,19 +87,19 @@ fn ushort TypeInfo.alignment(TypeInfo* this)
 {
 	switch (this.type)
 	{
-		case ValueType.INT: return int::alignment;
-		case ValueType.FLOAT: return float::alignment;
-		case ValueType.DOUBLE: return double::alignment;
-		case ValueType.BOOL: return bool::alignment;
-		case ValueType.RUNE: return int::alignment;
+		case ValueType.INT:            return int::alignment;
+		case ValueType.FLOAT:          return float::alignment;
+		case ValueType.DOUBLE:         return double::alignment;
+		case ValueType.BOOL:           return bool::alignment;
+		case ValueType.RUNE:           return uint::alignment;
 		case ValueType.STRING_LITERAL: return StringIdx::alignment;
-		case ValueType.REF: nextcase;
-		case ValueType.PTR: return uptr::alignment;
-		case ValueType.STRUCT: return globals::structTypes[this.structTypeIndex].alignmentInBytes;
-		case ValueType.ARR_INLINE: return this.element_type().alignment();  // alignof(element)
-		case ValueType.ARR_REF_GC: nextcase;
-		case ValueType.ARR_REF_NOGC: return uptr::alignment;
-		default: unreachable();
+		case ValueType.REF:            nextcase;
+		case ValueType.PTR:            return uptr::alignment;
+		case ValueType.STRUCT:         return globals::structTypes[this.structTypeIndex].alignmentInBytes;
+		case ValueType.ARR_INLINE:     return this.element_type().alignment(); // alignof(element)
+		case ValueType.ARR_REF_GC:     nextcase;
+		case ValueType.ARR_REF_NOGC:   return uptr::alignment;
+		default:                       unreachable();
 	}
 }
 
@@ -163,17 +163,17 @@ fn bool TypeInfo.is_builtin(TypeInfo* this) @inline
 {
 	switch (this.type)
 	{
-		case ValueType.INT: return true;
-		case ValueType.FLOAT: return true;
-		case ValueType.DOUBLE: return true;
-		case ValueType.BOOL: return true;
-		case ValueType.RUNE: return true;
-		case ValueType.NULL: return true;
+		case ValueType.INT:            return true;
+		case ValueType.FLOAT:          return true;
+		case ValueType.DOUBLE:         return true;
+		case ValueType.BOOL:           return true;
+		case ValueType.RUNE:           return true;
+		case ValueType.NULL:           return true;
 		case ValueType.STRING_LITERAL: return true;
-		case ValueType.REF: return false;
-		case ValueType.PTR: return false;
-		case ValueType.STRUCT: return false;
-		default: unreachable();
+		case ValueType.REF:            return false;
+		case ValueType.PTR:            return false;
+		case ValueType.STRUCT:         return false;
+		default:                       unreachable();
 	}
 }
 
@@ -302,4 +302,3 @@ fn ushort MethodInfo.arity(MethodInfo* this) @inline
 	assert(this.paramTypes.len() <= ushort::max);
 	return (ushort)this.paramTypes.len();
 }
-
