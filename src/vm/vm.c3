@@ -335,16 +335,14 @@ macro Vm.const_op(Vm* vm, BCInstruction* inst, $Type)
 {
 	$Type* dst = ($Type*)&vm.stack[vm.frame.base + inst.destOffset];
 	$Type field;
-	// c3fmt off
 	$switch $Type:
-		$case int: 			field = inst.immInt;
-		$case uint: 		field = inst.immRune;
-		$case float: 		field = inst.immFloat;
-		$case double: 		field = inst.immDouble;
-		$case bool: 		field = inst.immBool;
-		$case StringIdx: 	field = inst.immStringIdx;
+		$case int:       field = inst.immInt;
+		$case uint:      field = inst.immRune;
+		$case float:     field = inst.immFloat;
+		$case double:    field = inst.immDouble;
+		$case bool:      field = inst.immBool;
+		$case StringIdx: field = inst.immStringIdx;
 	$endswitch
-	// c3fmt on
 	*dst = field;
 }
 
@@ -370,18 +368,16 @@ macro Vm.cmp_op(Vm* vm, BCInstruction* inst, $Type, VmCmpOp $op)
 	$Type* left  = ($Type*)&vm.stack[vm.frame.base + inst.leftOffset];
 	$Type* right = ($Type*)&vm.stack[vm.frame.base + inst.rightOffset];
 	bool result;
-	// c3fmt off
 	$switch $op:
-		$case VmCmpOp.EQ: 		result = *left == *right;
-		$case VmCmpOp.NEQ: 		result = *left != *right;
-		$case VmCmpOp.LESS: 	result = *left < *right;
-		$case VmCmpOp.LESS_EQ: 	result = *left <= *right;
-		$case VmCmpOp.GREATER: 	result = *left > *right;
+		$case VmCmpOp.EQ:         result = *left == *right;
+		$case VmCmpOp.NEQ:        result = *left != *right;
+		$case VmCmpOp.LESS:       result = *left < *right;
+		$case VmCmpOp.LESS_EQ:    result = *left <= *right;
+		$case VmCmpOp.GREATER:    result = *left > *right;
 		$case VmCmpOp.GREATER_EQ: result = *left >= *right;
-		$case VmCmpOp.AND: 		result = *left && *right;
-		$case VmCmpOp.OR: 		result = *left || *right;
+		$case VmCmpOp.AND:        result = *left && *right;
+		$case VmCmpOp.OR:         result = *left || *right;
 	$endswitch
-	// c3fmt on
 	*dst = result;
 }
 
@@ -393,14 +389,12 @@ macro Vm.bin_math_op(Vm* vm, BCInstruction* inst, $Type, VmMathOp $op)
 	$Type leftVal  = *left;
 	$Type rightVal = *right;
 	$Type result;
-	// c3fmt off
 	$switch $op:
 		$case VmMathOp.ADD: result = leftVal + rightVal;
 		$case VmMathOp.SUB: result = leftVal - rightVal;
 		$case VmMathOp.MUL: result = leftVal * rightVal;
 		$case VmMathOp.DIV: result = leftVal / rightVal;
 	$endswitch
-	// c3fmt on
 	*dst = result;
 }
 
@@ -410,11 +404,10 @@ macro Vm.bin_math_op_immediate(Vm* vm, BCInstruction* inst, $Type, VmMathOp $op)
 	$Type* left   = ($Type*)&vm.stack[vm.frame.base + inst.leftOffset];
 	$Type leftVal = *left;
 	$Type rightVal;
-	// c3fmt off
 	$switch $Type:
-		$case int: 		rightVal = inst.immInt;
-		$case float:	rightVal = inst.immFloat;
-		$case double: 	rightVal = inst.immDouble;
+		$case int:    rightVal = inst.immInt;
+		$case float:  rightVal = inst.immFloat;
+		$case double: rightVal = inst.immDouble;
 	$endswitch
 	$Type result;
 	$switch $op:
@@ -423,7 +416,6 @@ macro Vm.bin_math_op_immediate(Vm* vm, BCInstruction* inst, $Type, VmMathOp $op)
 		$case VmMathOp.MUL: result = leftVal * rightVal;
 		$case VmMathOp.DIV: result = leftVal / rightVal;
 	$endswitch
-	// c3fmt on
 	*dst = result;
 }
 
@@ -434,23 +426,21 @@ macro Vm.cmp_op_immediate(Vm* vm, BCInstruction* inst, $Type, VmCmpOp $op)
 	$Type* left = ($Type*)&vm.stack[vm.frame.base + inst.leftOffset];
 	$Type right;
 	bool result;
-	// c3fmt off
 	$switch $Type:
-		$case int: 		right = inst.immInt;
-		$case float:	right = inst.immFloat;
-		$case double: 	right = inst.immDouble;
+		$case int:    right = inst.immInt;
+		$case float:  right = inst.immFloat;
+		$case double: right = inst.immDouble;
 	$endswitch
 	$switch $op:
-		$case VmCmpOp.EQ: 		result = *left == right;
-		$case VmCmpOp.NEQ: 		result = *left != right;
-		$case VmCmpOp.LESS: 	result = *left < right;
-		$case VmCmpOp.LESS_EQ: 	result = *left <= right;
-		$case VmCmpOp.GREATER: 	result = *left > right;
+		$case VmCmpOp.EQ:         result = *left == right;
+		$case VmCmpOp.NEQ:        result = *left != right;
+		$case VmCmpOp.LESS:       result = *left < right;
+		$case VmCmpOp.LESS_EQ:    result = *left <= right;
+		$case VmCmpOp.GREATER:    result = *left > right;
 		$case VmCmpOp.GREATER_EQ: result = *left >= right;
-		$case VmCmpOp.AND: 		result = *left && right;
-		$case VmCmpOp.OR: 		result = *left || right;
+		$case VmCmpOp.AND:        result = *left && right;
+		$case VmCmpOp.OR:         result = *left || right;
 	$endswitch
-	// c3fmt on
 	*dst = result;
 }
 
@@ -511,18 +501,16 @@ fn void Vm.store_indirect(Vm* vm, BCInstruction* inst) @inline
 
 fn void Vm.cast_op(Vm* vm, BCInstruction* inst)
 {
-	// c3fmt off
-	switch(inst.castKind)
+	switch (inst.castKind)
 	{
-		case BCCastKind.INT_TO_FLOAT: 		vm.cast_value(inst, int, float);
-		case BCCastKind.INT_TO_DOUBLE: 		vm.cast_value(inst, int, double);
-		case BCCastKind.FLOAT_TO_INT: 		vm.cast_value(inst, float, int);
-		case BCCastKind.FLOAT_TO_DOUBLE: 	vm.cast_value(inst, float, double);
-		case BCCastKind.DOUBLE_TO_INT:	 	vm.cast_value(inst, double, int);
-		case BCCastKind.DOUBLE_TO_FLOAT: 	vm.cast_value(inst, double, float);
-		case BCCastKind.IDENTITY: 			break;	//no_op
+		case BCCastKind.INT_TO_FLOAT:    vm.cast_value(inst, int, float);
+		case BCCastKind.INT_TO_DOUBLE:   vm.cast_value(inst, int, double);
+		case BCCastKind.FLOAT_TO_INT:    vm.cast_value(inst, float, int);
+		case BCCastKind.FLOAT_TO_DOUBLE: vm.cast_value(inst, float, double);
+		case BCCastKind.DOUBLE_TO_INT:   vm.cast_value(inst, double, int);
+		case BCCastKind.DOUBLE_TO_FLOAT: vm.cast_value(inst, double, float);
+		case BCCastKind.IDENTITY:        break; //no_op
 	}
-	// c3fmt on
 }
 
 macro Vm.cast_value(Vm* vm, BCInstruction* inst, $Source, $Target)

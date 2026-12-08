@@ -1,45 +1,52 @@
 {
-  // Language version of C3.
-  "langrev": "1",
-  // Warnings used for all targets.
-  "warnings": ["no-unused"],
-  // Directories where C3 library files may be found.
-  "dependency-search-paths": ["lib"],
-  // Libraries to use for all targets.
-  "dependencies": [],
-  // Authors, optionally with email.
+
+  "langrev": "1",                                 // Language version of C3.
+  "warnings": ["no-unused"],                      // Warnings used for all targets.
+  "dependency-search-paths": ["lib"],             // Directories where C3 library files may be found.
+  "dependencies": [],                             // Libraries to use for all targets.
   "authors": ["James Karran <james.invi@gmail.com>"],
-  // Version using semantic versioning.
-  "version": "0.2.0",
-  // Sources compiled for all targets.
-  "sources": ["src/**"],
-  // Test sources compiled for all targets.
-  "test-sources": ["test/**"],
-  // C sources if the project also compiles C sources
-  // relative to the project file.
-  // "c-sources": [ "csource/**" ],
-  // Include directories for C sources relative to the project file.
-  // "c-include-dirs": [ "csource/include" ],
-  // Build location, relative to project file.
+  "version": "0.2.0",                             // Version using semantic versioning.
+  "sources": ["src/**"],                          // Sources compiled for all targets.
+  "test-sources": ["test/**"],                    // Test sources compiled for all targets.
   "build-dir": "build",
-  // Output location, relative to project file.
   "output": "build",
-  // Architecture and OS target.
-  // You can use 'c3c --list-targets' to list all valid targets.
-  // "target": "windows-x64",
-  // Targets.
-  "targets": {
-    "Ratchet_Interpreter": {
-      // Executable or library.
-      "type": "executable"
-      // Additional libraries, sources
-      // and overrides of global settings here.
+  "targets": {                                    // You can use 'c3c --list-targets' to list all valid targets.
+    "debug": {
+      "type": "executable",
+      "name": "ratchet",
+      "opt": "O0",
+      "debug-info": "full",
+      "build-dir": "build/debug",
+      "output": "build/debug",
+      "features": [
+        "SHOW_MODULES",
+        "SHOW_TOKENS",
+        "TRACE_COMPILATION"
+      ]
+    },
+
+    "release-macos": {
+      "type": "executable",
+      "name": "ratchet",
+      "target": "macos-aarch64",
+      "opt": "O2",
+      "debug-info": "line-tables",
+      "build-dir": "build/release-macos",
+      "output": "build/release-macos"
+    },
+
+    "release-windows": {
+      "type": "executable",
+      "name": "ratchet",
+      "target": "windows-x64",
+      "opt": "O2",
+      "debug-info": "line-tables",
+      "build-dir": "build/release-windows",
+      "output": "build/release-windows"
     }
   },
   // Global settings.
   // CPU name, used for optimizations in the LLVM backend.
   "cpu": "generic",
-  // Optimization: "O0", "O1", "O2", "O3", "O4", "O5", "Os", "Oz".
-  "opt": "O0"
-  // See resources/examples/project_all_settings.json and 'c3c --list-project-properties' to see more properties.
+  "opt": "O0"                                      // Optimization: "O0", "O1", "O2", "O3", "O4", "O5", "Os", "Oz".
 }

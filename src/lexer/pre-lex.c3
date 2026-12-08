@@ -9,9 +9,14 @@ import std::io::file;
 import std::io::path;
 import std::core::string;
 
-
 excuse INVALID_MODULE_DEFINITION;
 
+const String STDLIBPATH = "../../stdlib/";
+
+const DiscoveredFile[] STDLIB = {
+	{ .path = "std/string.ratc", .contents = $embed(STDLIBPATH +++ "string.ratc") },
+	{ .path = "std/math.ratc", .contents = $embed(STDLIBPATH +++ "math.ratc") },
+};
 struct DiscoveredFile
 {
 	String path;
@@ -44,6 +49,11 @@ fn ProgramSource? create_program_source(String pathString, HashMap{String, Modul
 			io::path::traverse(path, (TraverseCallback)&open_file_read_header, &discovered)!;
 		}
 
+		foreach (stdLibSrc : STDLIB)
+		{
+			add_file_to_discovery(stdLibSrc.contents, stdLibSrc.path, &discovered)!;
+		}
+
 		populate_program_source(&result, &discovered, moduleNamesToIds);
 	};
 	return result;
@@ -53,15 +63,24 @@ fn bool? open_file_read_header(String path, bool isDir, any data)
 {
 	if (isDir) return false;
 	if (!path.ends_with(".ratc")) return false;
-	String contents  = (String)file::load_temp(path)!;
+
+	String contents;
+	contents = (String)file::load_temp(path)!;
+	DiscoveryContext* ctx = anycast(data, DiscoveryContext)!;
+	add_file_to_discovery(contents, path.tcopy(), ctx)!;
+	return false;
+}
+
+fn void? add_file_to_discovery(String contents, String path, DiscoveryContext* ctx)
+{
 	String firstLine = contents;
 	if (try i = contents.index_of("\n")) firstLine = contents[:i];
 	if (firstLine.ends_with("\r")) firstLine = firstLine[:firstLine.len - 1];
-	String moduleName     = parse_module_line(firstLine)!;
-	DiscoveryContext* ctx = anycast(data, DiscoveryContext)!;
+
+	String moduleName = parse_module_line(firstLine)!;
 	ctx.totalFileCount++;
 	// Note: here we copy the path because we "path" will get de-allocated from traverse automatically.
-	DiscoveredFile source                = { .path = path.tcopy(), .contents = contents };
+	DiscoveredFile source                = { .path = path, .contents = contents };
 	List{DiscoveredFile}*? filesInModule = ctx.modulesToFiles.get_ref(moduleName);
 	if (catch err = filesInModule)
 	{
@@ -74,8 +93,6 @@ fn bool? open_file_read_header(String path, bool isDir, any data)
 	{
 		filesInModule.push(source);
 	}
-
-	return false;
 }
 
 fn String? parse_module_line(String line)
@@ -129,4 +146,3 @@ fn void populate_program_source(ProgramSource* result, DiscoveryContext* discove
 		moduleCounter++;
 	}
 }
-

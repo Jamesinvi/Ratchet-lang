@@ -126,7 +126,7 @@ fn void Lexer.parse_token(Lexer* this)
 			{
 				this.number();
 			}
-			else if (common::is_alpha_ascii(character) || common::is_ref_char(character))
+			else if (common::is_identifier_start(character) || common::is_ref_char(character))
 			{
 				this.keyword();
 			}
@@ -176,7 +176,7 @@ fn bool Lexer.match_s(Lexer* this, String str)
 
 
 	char nextChar = this.peek();
-	if (nextChar != '\0' && common::is_alpha_ascii(nextChar))
+	if (common::is_identifier_continue(nextChar))
 	{
 		this.charHead = indexBeforeMatch;
 		return false;
@@ -378,7 +378,7 @@ fn void Lexer.keyword(Lexer* this)
 		}
 	}
 
-	while (common::is_alpha_ascii(this.peek()) || common::is_digit(this.peek()) || common::is_ref_char(this.peek()))
+	while (common::is_identifier_continue(this.peek()) || common::is_ref_char(this.peek()))
 	{
 		this.advance();
 	}

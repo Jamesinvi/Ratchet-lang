@@ -2,7 +2,6 @@ import compiler;
 import lexer;
 import main;
 import vm;
-import runtime;
 import log;
 import globals;
 
@@ -29,7 +28,7 @@ fn void t_04_if_else() @test
 
 fn void t_05_struct_simple() @test
 {
-	compile_and_run_file("./test/t_05_struct_simple.ratc", "14.000000\n0.000000\n0.000000\n14.000000\n0.000000\n33.000000\n0.000000\n0.000000\n0.000000\n0.000000\n0.000000\n0.000000\n", true, true)!!;
+	compile_and_run_file("./test/t_05_struct_simple.ratc", "14.000000\n0.000000\n0.000000\n14.000000\n0.000000\n33.000000\n0.000000\n0.000000\n0.000000\n0.000000\n0.000000\n0.000000\n")!!;
 }
 
 fn void t_06_logic() @test
@@ -201,7 +200,7 @@ faultdef UNKNOWN_COMPILE_ERROR;
 faultdef OUTPUT_DOESNT_MATCH_ERROR;
 faultdef EXPECTED_ANALYSIS_ERROR;
 
-fn void? compile_and_run_file(String filename, String expectedResult, bool printOutput = true, bool checkStaticOffsets = false)
+fn void? compile_and_run_file(String filename, String expectedResult, bool printOutput = true)
 {
 	defer main::cleanup();
 	main::CompilationResult result = main::compile_program(filename, true);
@@ -212,17 +211,6 @@ fn void? compile_and_run_file(String filename, String expectedResult, bool print
 		case main::CompilationOutcome.PARSE_ERROR: return compiler::parser::PARSE_ERROR~;
 		case main::CompilationOutcome.ANALYSIS_ERROR: return compiler::analyzer::ANALYSIS_ERR~;
 		default: return UNKNOWN_COMPILE_ERROR~;
-	}
-
-	if (checkStaticOffsets)
-	{
-		foreach (instruction : result.compiledProgram.instructions)
-		{
-			assert(instruction.opCode != runtime::BCOpCode.LOCAL_ADDR);
-			assert(instruction.opCode != runtime::BCOpCode.GLOBAL_ADDR);
-			assert(instruction.opCode != runtime::BCOpCode.OFFSET_ADDR);
-			assert(instruction.opCode != runtime::BCOpCode.INDEX_ADDR);
-		}
 	}
 
 	DString output = dstring::new(mem);

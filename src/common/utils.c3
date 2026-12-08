@@ -14,6 +14,16 @@ fn bool is_alpha_ascii(char c) @inline
 	return ascii::is_alpha(c);
 }
 
+fn bool is_identifier_start(char c) @inline
+{
+	return is_alpha_ascii(c) || c == '_';
+}
+
+fn bool is_identifier_continue(char c) @inline
+{
+	return is_identifier_start(c) || is_digit(c);
+}
+
 fn bool is_ref_char(char c) @inline
 {
 	return (c == '&' || c == '*');
@@ -49,4 +59,3 @@ fn short align_offset(short offset, short alignment)
 	}
 	return offset + (alignment - remainder);
 }
-

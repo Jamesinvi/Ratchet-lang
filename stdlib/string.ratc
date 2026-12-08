@@ -1,0 +1,18 @@
+module std_string;
+
+
+struct String
+{
+	rune[]& characters;
+
+
+	method int length()
+	{
+		return this.characters.length;
+	}
+
+	method rune charAt(int idx)
+	{
+		return this.characters[idx];
+	}
+}

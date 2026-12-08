@@ -1,0 +1,7 @@
+module std_math;
+
+fn float logn(float v)
+{
+	echo("temporary lol");
+	return 0f;
+}

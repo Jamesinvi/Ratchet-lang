@@ -1,13 +1,25 @@
 module main;
+use std_string;
+use std_math;
 // Entry-point. Should return true if errors occurred
 fn bool program()
 {
-	int a = 5;
-	int b = 0;
-	for (int i = 0; i < a; i++)
-	{
-		echo(b);
-		b++;
-	}
+	String helloWorld;
+
+	helloWorld.characters = new rune[0]&;
+	helloWorld.characters.add('h');
+	helloWorld.characters.add('e');
+	helloWorld.characters.add('l');
+	helloWorld.characters.add('l');
+	helloWorld.characters.add('o');
+	helloWorld.characters.add(' ');
+	helloWorld.characters.add('w');
+	helloWorld.characters.add('o');
+	helloWorld.characters.add('r');
+	helloWorld.characters.add('l');
+	helloWorld.characters.add('d');
+	rune a = helloWorld.charAt(0);
+	std_math::logn(1f);
+	echo (a);
 	return false;
 }
