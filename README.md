@@ -10,6 +10,25 @@
 
 Experimental and under active development. Coroutines are planned.
 
+## Using the interpreter
+
+Download the executable for your platform from [Releases](https://github.com/Jamesinvi/Ratchet-lang/releases). Open a terminal in the folder containing it, then pass a `.ratc` file or a directory containing a multi-file program.
+
+On macOS or Linux:
+
+```sh
+./ratchet main.ratc
+./ratchet ./my-program
+```
+
+On Windows (PowerShell):
+
+```powershell
+.\ratchet.exe main.ratc
+.\ratchet.exe .\my-program
+```
+
+Ratchet compiles and runs the program in one step. Directory input discovers `.ratc` files automatically.
 See the [grammar](grammar.txt), [test programs](test/), and [compiler walkthrough](internal_docs/ratchet-compiler-walkthrough.html) for more detail and examples.
 
 
