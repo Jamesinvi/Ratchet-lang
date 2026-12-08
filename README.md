@@ -277,6 +277,7 @@ You can also run the built interpreter directly: `build/debug/ratchet path/to/ma
 | `debug` | Host platform | `O0` | `build/debug/ratchet` (`ratchet.exe` on Windows) |
 | `release-macos` | macOS ARM64 | `O2` | `build/release-macos/ratchet` |
 | `release-windows` | Windows x64 | `O2` | `build/release-windows/ratchet.exe` |
+| `release-linux` | Linux x64 (Untested) | `O2` | `build/release-linux/ratchet.exe` |
 
-Build releases with `c3c build release-macos` or `c3c build release-windows`. Windows cross-compilation requires its SDK; C3 provides `c3c fetch-sdk windows` to fetch it. Linux has no dedicated release target at present. See [project.json](project.json) for the complete settings.
+Build releases with `c3c build release-macos` or `c3c build release-windows` or `c3c build release-linux`
 

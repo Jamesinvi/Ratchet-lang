@@ -43,6 +43,16 @@
       "debug-info": "line-tables",
       "build-dir": "build/release-windows",
       "output": "build/release-windows"
+    },
+
+    "release-linux": {
+      "type": "executable",
+      "name": "ratchet",
+      "target": "linux-x64",
+      "opt": "O2",
+      "debug-info": "line-tables",
+      "build-dir": "build/release/linux-x64",
+      "output": "build/release/linux-x64"
     }
   },
   // Global settings.
