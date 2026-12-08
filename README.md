@@ -12,13 +12,9 @@ Experimental and under active development. Coroutines are planned.
 
 See the [grammar](grammar.txt), [test programs](test/), and [compiler walkthrough](internal_docs/ratchet-compiler-walkthrough.html) for more detail and examples.
 
-Identifiers start with an ASCII letter or `_`, followed by letters, digits, or `_`. Names such as `hello_world`, `_value`, and `int2` are valid; keywords remain reserved.
-
-## A small program
 
 ```cpp
-module main;
-// Every source file starts with its module declaration.
+module main; // Every source file starts with its module declaration.
 
 // Example function
 fn int clamp(int value, int low, int high) {
@@ -132,7 +128,7 @@ fn bool program() {
 
 ## Arrays
 
-The length passed to `new` creates that many zero-initialized elements. It is not a capacity reservation: `.add()` appends after those elements. Start with length zero when building an array entirely through `.add()`.
+The length passed to `new` creates that many zero-initialized elements. `.add()` appends after those elements.
 
 ```cpp
 module main;
@@ -207,8 +203,7 @@ Passing a directory to Ratchet discovers its `.ratc` files recursively. Passing 
 `example/numbers.ratc`:
 
 ```cpp
-module numbers;
-// Declarations in this file belong to "numbers".
+module numbers; // Declarations in this file belong to "numbers".
 
 fn int doubleValue(int value) {
     return value * 2;
@@ -230,9 +225,8 @@ fn bool program() {
 
 ## Runes and the standard library
 
-`rune` stores a Unicode value. Single-quoted literals contain one character, such as `'h'` or `'é'`; escape sequences are not currently supported in rune literals. `echo` prints a rune as a character. Rune arrays print their characters consecutively; other supported arrays print their elements in brackets. Array output currently does not append a newline.
-
-The standard library sources are embedded in the interpreter and compiled with every program. Import a module with `use std_string;`, or qualify its types as `std_string::String`. String literals do not automatically become this `String` struct.
+`rune` stores a Unicode value. Single-quoted literals contain one character, such as `'h'` or `'é'`; escape sequences are not currently supported in rune literals. `echo` prints a rune as a character.
+Import a module with `use std_string;`, or qualify its types as `std_string::String`. String literals do not automatically become this `String` struct.
 
 ```cpp
 module main;
@@ -264,8 +258,6 @@ fn bool program() {
     return false;
 }
 ```
-
-Postfix `++` and `--` update integer variables, fields, or array elements. Use them as standalone statements or `for` updates; using their result inside another expression is not currently supported. Prefix `++` and `--` are not supported.
 
 ## Build and run
 
